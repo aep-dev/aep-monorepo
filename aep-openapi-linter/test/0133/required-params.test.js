@@ -25,12 +25,32 @@ test('aep-133-required-params should find errors', () => {
           ],
         },
       },
+      '/test2': {
+        parameters: [
+          {
+            name: 'force',
+            in: 'query',
+            required: true,
+            schema: {
+              type: 'boolean',
+            },
+          },
+        ],
+        post: {
+          responses: {
+            200: {
+              description: 'OK',
+            },
+          },
+        },
+      },
     },
   };
   return linter.run(oasDoc).then((results) => {
-    expect(results.length).toBe(1);
+    expect(results.length).toBe(2);
     const paths = results.map(({ path }) => path.join('.'));
     expect(paths).toContain('paths./test1.post.parameters.0.required');
+    expect(paths).toContain('paths./test2.parameters.0.required');
   });
 });
 
