@@ -66,7 +66,7 @@ test('aep-133-unknown-optional-params should find no errors', () => {
       '/test1': {
         post: {},
       },
-      // required path parameters, optional query parameters
+      // required path parameters, optional header parameters
       '/test1/{testId}/test2': {
         post: {
           parameters: [
@@ -83,6 +83,13 @@ test('aep-133-unknown-optional-params should find no errors', () => {
               in: 'query',
               schema: {
                 type: 'string',
+              },
+            },
+            {
+              name: 'force',
+              in: 'header',
+              schema: {
+                type: 'boolean',
               },
             },
           ],
