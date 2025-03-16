@@ -120,4 +120,5 @@ rules:
           type: object
           properties:
             name:
-              enum: [nul]
+              # Update has no defined optional parameters
+              enum: [null]
