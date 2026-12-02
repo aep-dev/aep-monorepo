@@ -323,6 +323,34 @@ func insertDefinition(db *sql.DB, def *ResourceDefinition) error {
 	return err
 }
 
+// SaveDefinition persists a resource definition to _aep_resource_definitions
+// if it does not already exist (matched by singular name or ID). It populates
+// ID, Path, CreateTime, and UpdateTime defaults when unset.
+func SaveDefinition(db *sql.DB, def *ResourceDefinition) error {
+	if def.ID == "" {
+		def.ID = def.Singular
+	}
+	def.Path = "aep-resource-definitions/" + def.ID
+	now := time.Now().UTC().Format(time.RFC3339)
+	if def.CreateTime == "" {
+		def.CreateTime = now
+	}
+	if def.UpdateTime == "" {
+		def.UpdateTime = now
+	}
+	if existing, err := getDefinition(db, def.Singular); err != nil {
+		return err
+	} else if existing != nil {
+		return nil
+	}
+	if existing, err := getDefinitionByID(db, def.ID); err != nil {
+		return err
+	} else if existing != nil {
+		return nil
+	}
+	return insertDefinition(db, def)
+}
+
 // extractFileFieldsFromRaw scans a raw resource definition JSON body and
 // returns the names of all properties marked with x-aepbase-file-field: true.
 // openapi.Schema does not preserve unknown extensions during unmarshal, so
