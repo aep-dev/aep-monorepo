@@ -10,6 +10,7 @@ import (
 
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/config"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/gen"
+	_ "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/golang"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/loader"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/manifest"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
