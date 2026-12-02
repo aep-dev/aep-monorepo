@@ -1,0 +1,38 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+
+go_library(
+    name = "aepgen_lib",
+    srcs = [
+        "main.go",
+        "root.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/cmd/aepgen",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//aepgen/internal/config",
+        "//aepgen/internal/gen",
+        "//aepgen/internal/loader",
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+        "@com_github_spf13_cobra//:cobra",
+    ],
+)
+
+go_binary(
+    name = "aepgen",
+    embed = [":aepgen_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "aepgen_test",
+    srcs = ["root_test.go"],
+    embed = [":aepgen_lib"],
+    deps = [
+        "//aepgen/internal/gen",
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

@@ -1,0 +1,29 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "model",
+    srcs = [
+        "lower.go",
+        "model.go",
+        "naming.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/model",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = [
+        "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/constants",
+        "//aep-lib-go/pkg/openapi",
+    ],
+)
+
+go_test(
+    name = "model_test",
+    srcs = ["lower_test.go"],
+    embed = [":model"],
+    deps = [
+        "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/openapi",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)
