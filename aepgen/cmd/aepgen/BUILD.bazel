@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//aepgen/internal/config",
         "//aepgen/internal/gen",
+        "//aepgen/internal/gen/golang",
         "//aepgen/internal/loader",
         "//aepgen/internal/manifest",
         "//aepgen/internal/model",
