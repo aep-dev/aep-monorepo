@@ -135,8 +135,8 @@ The generated HCL surface matches [`aep-dev/terraform-provider-aep`](https://git
 | **OpenAPI `number` / `integer`** | `NumberAttribute` / `Int64Attribute` | **Match** | Exact parity; avoids float precision drift. |
 | **`GoogleProtobufValue` / free-form `object`** | `StringAttribute` | `StringAttribute` (`jsontypes.NormalizedType`) | HCL-compatible JSON string with semantic equality. |
 | **`etag` (AEP-154)** | Dropped | `Computed: true` (no `UseStateForUnknown()`) + automatic `If-Match` when `SupportsIfMatch` | Required for AEP-154 optimistic concurrency. |
-| **Field behaviors (AEP-203)** | `ReadOnly` & `Required` only | `OUTPUT_ONLY`/`ReadOnly` → `Computed` + `UseStateForUnknown()`; `IMMUTABLE` → `RequiresReplace()`; `WriteOnly`/`INPUT_ONLY` → `Sensitive` + preserved across `Read` | Required by AEP field behavior spec. |
-| **Update (AEP-134)** | Full body PATCH | Plan-vs-State diff via Go SDK `Opt[T]` (`Unset` / `Set` / `Null`); skips PATCH on no-op; falls back to `Apply` if `Update == nil` | Required by AEP-134 (RFC 7396 Merge Patch). |
+| **Field behaviors (AEP-203)** | `ReadOnly` & `Required` only | `OUTPUT_ONLY`/`ReadOnly` → `Computed` (without `UseStateForUnknown()`); `IMMUTABLE` → `RequiresReplace()`; `WriteOnly`/`INPUT_ONLY` → `Sensitive` + preserved across `Read` | Required by AEP field behavior spec. |
+| **Update (AEP-134)** | Full body PATCH | Plan-vs-State diff via Go SDK `Opt[T]` (`Unset` / `Set` / `Null`); skips PATCH on no-op; falls back to full-body `Apply` if `Update == nil` | Required by AEP-134 (RFC 7396 Merge Patch). |
 | **LROs (AEP-151)** | Unsupported | Automatic `op.Wait(ctx)` + `timeouts` block (`create`, `update`, `delete`) on LRO resources | Required by AEP-151. |
 | **404 Drift on `Read`** | Returned error | `resp.State.RemoveResource(ctx)` on HTTP 404 | Standard Terraform drift handling. |
 | **Delete `force` (AEP-135)** | Unsupported | Optional `force_destroy` (`Bool`, default `false`) when `Delete.SupportsForce` | Exposes AEP-135 force delete. |
