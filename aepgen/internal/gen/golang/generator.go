@@ -27,12 +27,18 @@ func (Generator) Name() string { return "go" }
 // PackageOptions controls Go SDK code generation for both standalone modules
 // and embedded packages (such as internal/sdk inside a Terraform provider).
 type PackageOptions struct {
-	ModulePath        string
-	PackageName       string
+	// ModulePath is the Go module import path written to go.mod and used in docs.
+	ModulePath string
+	// PackageName is the Go package declaration emitted for top-level SDK files.
+	PackageName string
+	// RuntimeImportPath is the Go import path for the embedded internal/runtime package.
 	RuntimeImportPath string
-	PathPrefix        string
-	EmitGoMod         bool
-	EmitDocs          bool
+	// PathPrefix is an optional slash-separated directory prefix prepended to emitted file paths.
+	PathPrefix string
+	// EmitGoMod controls whether a standalone go.mod file is emitted.
+	EmitGoMod bool
+	// EmitDocs controls whether README.md and SKILL.md are emitted alongside the Go code.
+	EmitDocs bool
 }
 
 // Generate emits a standalone zero-dependency Go SDK module.
@@ -136,7 +142,11 @@ func GeneratePackage(spec *model.Spec, pkgOpts PackageOptions) ([]manifest.File,
 			continue
 		}
 		fileName := r.SnakeSingular + ".go"
-		if err := addGo(fileName, renderResourceGo(pkgOpts.PackageName, pkgOpts.RuntimeImportPath, r)); err != nil {
+		src, err := renderResourceGo(pkgOpts.PackageName, pkgOpts.RuntimeImportPath, r)
+		if err != nil {
+			return nil, fmt.Errorf("rendering resource %q: %w", r.Singular, err)
+		}
+		if err := addGo(fileName, src); err != nil {
 			return nil, err
 		}
 	}

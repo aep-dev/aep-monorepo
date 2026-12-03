@@ -235,3 +235,66 @@ resources:
 	require.NoError(t, err)
 	assert.Equal(t, first, second)
 }
+
+func TestGeneratePathFieldCollisionAndCustomHTTPVerbs(t *testing.T) {
+	spec := &model.Spec{
+		Name:      "test-api",
+		ServerURL: "https://example.com",
+		Resources: []*model.Resource{
+			{
+				Singular:       "item",
+				Plural:         "items",
+				SnakeSingular:  "item",
+				SnakePlural:    "items",
+				PascalSingular: "Item",
+				PascalPlural:   "Items",
+				Patterns: []model.Pattern{
+					{
+						Template:           "items/{item_id}",
+						CollectionTemplate: "items",
+						Segments:           []string{"items", "{item_id}"},
+						CollectionSegment:  "items",
+						IDParam:            &model.PathParam{RawName: "item_id", SnakeName: "item_id", CamelName: "itemID", PascalName: "ItemID"},
+					},
+				},
+				// Non-"path" JSON property whose PascalCase name collides with synthesized "Path".
+				ReadFields: []*model.Field{
+					{JSONName: "path_", SnakeName: "path", PascalName: "Path", CamelName: "path", Type: &model.TypeRef{Kind: model.TypeString}},
+				},
+				Methods: model.ResourceMethods{Get: &model.GetMethod{}},
+				CustomMethods: []*model.CustomMethod{
+					{Name: "replace", PascalName: "Replace", HTTPMethod: "PUT"},
+					{Name: "tweak", PascalName: "Tweak", HTTPMethod: "PATCH"},
+					{Name: "purge", PascalName: "Purge", HTTPMethod: "DELETE"},
+				},
+			},
+		},
+	}
+
+	files, err := Generator{}.Generate(spec, gen.Options{Module: "example.com/testapi"})
+	require.NoError(t, err)
+
+	byPath := map[string]string{}
+	for _, f := range files {
+		byPath[f.Path] = string(f.Content)
+	}
+	assert.Contains(t, byPath["item.go"], `Path string `+"`json:\"path_,omitempty\"`")
+	assert.Contains(t, byPath["item.go"], `Path2 string `+"`json:\"path,omitempty\"`")
+	assert.Contains(t, byPath["item.go"], "http.MethodPut")
+	assert.Contains(t, byPath["item.go"], "http.MethodPatch")
+	assert.Contains(t, byPath["item.go"], "http.MethodDelete")
+	assert.Contains(t, byPath["internal/runtime/runtime.go"], "math.IsInf(f, 0) || f >= float64(max)")
+
+	// GET custom method with a non-nil RequestType should fail explicitly.
+	spec.Resources[0].CustomMethods = []*model.CustomMethod{
+		{
+			Name:        "search",
+			PascalName:  "Search",
+			HTTPMethod:  "GET",
+			RequestType: &model.TypeRef{Kind: model.TypeObject, RefName: "SearchRequest"},
+		},
+	}
+	_, err = Generator{}.Generate(spec, gen.Options{Module: "example.com/testapi"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GET with a request body schema")
+}
