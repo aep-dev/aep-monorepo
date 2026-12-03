@@ -33,7 +33,7 @@ type Client struct {
 		if r.IsOperation {
 			continue
 		}
-		fmt.Fprintf(&b, "\t%s *%sService\n", r.PascalPlural, r.PascalPlural)
+		fmt.Fprintf(&b, "\t// %s manages %s resources.\n\t%s *%sService\n", r.PascalPlural, r.Singular, r.PascalPlural, r.PascalPlural)
 	}
 	b.WriteString("}\n\n")
 
@@ -64,7 +64,108 @@ func NewClient(opts ...ClientOption) *Client {
 	return b.String()
 }
 
-func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
+type transportCallSpec struct {
+	httpMethodExpr string
+	pathExpr       string
+	queryExpr      string
+	headersExpr    string
+	contentType    string
+	bodyExpr       string
+	idempotentExpr string
+	isLongRunning  bool
+	// respInner is the inner value type (without leading '*') decoded from the
+	// response or wrapped in Operation[respInner, any]. Empty means no response body.
+	respInner string
+}
+
+func writeTransportCall(b *bytes.Buffer, spec transportCallSpec) {
+	reqFields := func() string {
+		var f bytes.Buffer
+		fmt.Fprintf(&f, "\t\tMethod:      %s,\n", spec.httpMethodExpr)
+		fmt.Fprintf(&f, "\t\tPath:        %s,\n", spec.pathExpr)
+		if spec.queryExpr != "" {
+			fmt.Fprintf(&f, "\t\tQuery:       %s,\n", spec.queryExpr)
+		}
+		hdr := spec.headersExpr
+		if hdr == "" {
+			hdr = "cfg.headers"
+		}
+		fmt.Fprintf(&f, "\t\tHeaders:     %s,\n", hdr)
+		if spec.contentType != "" {
+			fmt.Fprintf(&f, "\t\tContentType: %q,\n", spec.contentType)
+		}
+		if spec.bodyExpr != "" {
+			fmt.Fprintf(&f, "\t\tBody:        %s,\n", spec.bodyExpr)
+		}
+		if spec.idempotentExpr != "" {
+			fmt.Fprintf(&f, "\t\tIdempotent:  %s,\n", spec.idempotentExpr)
+		}
+		f.WriteString("\t\tMaxRetries:  cfg.maxRetries,\n")
+		f.WriteString("\t\tRawResponse: cfg.rawResponse,\n")
+		return f.String()
+	}
+
+	if spec.isLongRunning {
+		inner := spec.respInner
+		if inner == "" {
+			inner = "struct{}"
+		}
+		fmt.Fprintf(b, "\tvar op Operation[%s, any]\n", inner)
+		fmt.Fprintf(b, "\terr := s.transport.Do(ctx, runtime.Request{\n%s\t}, &op)\n", reqFields())
+		b.WriteString("\tif err != nil {\n\t\treturn nil, err\n\t}\n")
+		b.WriteString("\top.transport = s.transport\n")
+		b.WriteString("\treturn &op, nil\n")
+		return
+	}
+
+	if spec.respInner == "" {
+		fmt.Fprintf(b, "\treturn s.transport.Do(ctx, runtime.Request{\n%s\t}, nil)\n", reqFields())
+		return
+	}
+
+	fmt.Fprintf(b, "\tvar out %s\n", spec.respInner)
+	fmt.Fprintf(b, "\terr := s.transport.Do(ctx, runtime.Request{\n%s\t}, &out)\n", reqFields())
+	b.WriteString("\tif err != nil {\n\t\treturn nil, err\n\t}\n")
+	b.WriteString("\treturn &out, nil\n")
+}
+
+func writeIfMatchHeaderPrep(b *bytes.Buffer) {
+	b.WriteString("\thdr := cfg.headers\n")
+	b.WriteString("\tif cfg.ifMatch != \"\" {\n\t\tif hdr == nil {\n\t\t\thdr = make(http.Header)\n\t\t}\n\t\thdr.Set(\"If-Match\", cfg.ifMatch)\n\t}\n")
+}
+
+func writeCreateQueryAndBody(b *bytes.Buffer, supportsRequestID bool) {
+	b.WriteString("\tcfg := buildRequestConfig(opts)\n")
+	b.WriteString("\tq := make(url.Values)\n")
+	b.WriteString("\tif cfg.createID != \"\" {\n\t\tq.Set(\"id\", cfg.createID)\n\t}\n")
+	if supportsRequestID {
+		b.WriteString("\treqID := cfg.requestID\n")
+		b.WriteString("\tif reqID == \"\" {\n\t\treqID = runtime.NewUUID()\n\t}\n")
+		b.WriteString("\tq.Set(\"request_id\", reqID)\n")
+	} else {
+		b.WriteString("\tif cfg.requestID != \"\" {\n\t\tq.Set(\"request_id\", cfg.requestID)\n\t}\n")
+	}
+	b.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
+}
+
+func customMethodHTTPConst(method string) (string, error) {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case "GET":
+		return "http.MethodGet", nil
+	case "POST":
+		return "http.MethodPost", nil
+	case "PUT":
+		return "http.MethodPut", nil
+	case "PATCH":
+		return "http.MethodPatch", nil
+	case "DELETE":
+		return "http.MethodDelete", nil
+	default:
+		return "", fmt.Errorf("unsupported custom method HTTP verb %q", method)
+	}
+}
+
+func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) (string, error) {
 	var body bytes.Buffer
 
 	needsJSON := false
@@ -99,7 +200,9 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 		fmt.Fprintf(&body, "\t%s %s `json:%q`\n", fieldName, expr, tag)
 	}
 	if !hasPathField {
-		fmt.Fprintf(&body, "\tPath string `json:\"path,omitempty\"`\n")
+		pathFieldName := uniqueGoFieldName("Path", usedRead)
+		fmt.Fprintf(&body, "\t// %s is the server-assigned canonical AEP path of the %s.\n", pathFieldName, r.Singular)
+		fmt.Fprintf(&body, "\t%s string `json:\"path,omitempty\"`\n", pathFieldName)
 	}
 	body.WriteString("}\n\n")
 
@@ -148,25 +251,33 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 	if r.Methods.List != nil {
 		fmt.Fprintf(&body, "// List%sParams configures pagination and filtering for listing %s.\n", r.PascalPlural, r.Plural)
 		fmt.Fprintf(&body, "type List%sParams struct {\n", r.PascalPlural)
+		body.WriteString("\t// MaxPageSize limits the maximum number of items returned in a single page.\n")
 		body.WriteString("\tMaxPageSize int\n")
-		body.WriteString("\tPageToken   string\n")
+		body.WriteString("\t// PageToken resumes listing from the cursor returned by a prior page.\n")
+		body.WriteString("\tPageToken string\n")
 		if r.Methods.List.SupportsFilter {
-			body.WriteString("\tFilter      string\n")
+			body.WriteString("\t// Filter specifies a CEL filter expression applied server-side.\n")
+			body.WriteString("\tFilter string\n")
 		}
 		if r.Methods.List.SupportsOrderBy {
-			body.WriteString("\tOrderBy     string\n")
+			body.WriteString("\t// OrderBy specifies a comma-separated list of fields to sort results by.\n")
+			body.WriteString("\tOrderBy string\n")
 		}
 		if r.Methods.List.SupportsSkip {
-			body.WriteString("\tSkip        int\n")
+			body.WriteString("\t// Skip specifies the number of leading matching items to skip.\n")
+			body.WriteString("\tSkip int\n")
 		}
 		body.WriteString("}\n\n")
 
 		fmt.Fprintf(&body, "// %sPage holds a single page of %s returned by ListPage / ListPages.\n", r.PascalSingular, r.Plural)
 		fmt.Fprintf(&body, "type %sPage struct {\n", r.PascalSingular)
-		fmt.Fprintf(&body, "\tItems         []*%s `json:%q`\n", r.PascalSingular, r.Methods.List.ItemsField)
+		fmt.Fprintf(&body, "\t// Items contains the %s resources returned in this page.\n", r.Singular)
+		fmt.Fprintf(&body, "\tItems []*%s `json:%q`\n", r.PascalSingular, r.Methods.List.ItemsField)
+		body.WriteString("\t// NextPageToken is the cursor to pass to the next ListPage call, or empty when complete.\n")
 		fmt.Fprintf(&body, "\tNextPageToken string `json:%q`\n", r.Methods.List.NextPageTokenField)
 		if r.Methods.List.HasUnreachable {
-			body.WriteString("\tUnreachable   []string `json:\"unreachable,omitempty\"`\n")
+			body.WriteString("\t// Unreachable lists resource paths that could not be reached during listing.\n")
+			body.WriteString("\tUnreachable []string `json:\"unreachable,omitempty\"`\n")
 		}
 		body.WriteString("}\n\n")
 	}
@@ -178,14 +289,8 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 	pat := r.PrimaryPattern()
 	parentSig, parentPathExpr, parentNeedsFmt, parentNeedsStrings := buildCollectionPathHelpers(r, pat)
 
-	// 6. Create method.
+	// 6. Create method (+ CreateByParent delegation for single-pattern child resources).
 	if r.Methods.Create != nil {
-		if parentNeedsFmt {
-			needsFmt = true
-		}
-		if parentNeedsStrings {
-			needsStrings = true
-		}
 		retType := "*" + r.PascalSingular
 		if r.Methods.Create.IsLongRunning {
 			retType = fmt.Sprintf("*Operation[%s, any]", r.PascalSingular)
@@ -196,79 +301,51 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 		}
 		sigArgs += fmt.Sprintf(", in *Create%sInput, opts ...RequestOption", r.PascalSingular)
 
-		fmt.Fprintf(&body, "// Create creates a new %s resource.\n", r.Singular)
-		fmt.Fprintf(&body, "func (s *%sService) Create(%s) (%s, error) {\n", r.PascalPlural, sigArgs, retType)
-		body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-		body.WriteString("\tq := make(url.Values)\n")
-		body.WriteString("\tif cfg.createID != \"\" {\n\t\tq.Set(\"id\", cfg.createID)\n\t}\n")
-		if r.Methods.Create.SupportsRequestID {
-			body.WriteString("\treqID := cfg.requestID\n")
-			body.WriteString("\tif reqID == \"\" {\n\t\treqID = runtime.NewUUID()\n\t}\n")
-			body.WriteString("\tq.Set(\"request_id\", reqID)\n")
-		} else {
-			body.WriteString("\tif cfg.requestID != \"\" {\n\t\tq.Set(\"request_id\", cfg.requestID)\n\t}\n")
-		}
-		body.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
-		if r.Methods.Create.IsLongRunning {
-			fmt.Fprintf(&body, "\tvar op Operation[%s, any]\n", r.PascalSingular)
-			fmt.Fprintf(&body, "\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      http.MethodPost,\n"+
-				"\t\tPath:        %s,\n"+
-				"\t\tQuery:       q,\n"+
-				"\t\tHeaders:     cfg.headers,\n"+
-				"\t\tBody:        body,\n"+
-				"\t\tIdempotent:  q.Get(\"request_id\") != \"\",\n"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n"+
-				"\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &op)\n"+
-				"\tif err != nil {\n\t\treturn nil, err\n\t}\n"+
-				"\top.transport = s.transport\n"+
-				"\treturn &op, nil\n}\n\n", parentPathExpr)
-		} else {
-			fmt.Fprintf(&body, "\tvar out %s\n", r.PascalSingular)
-			fmt.Fprintf(&body, "\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      http.MethodPost,\n"+
-				"\t\tPath:        %s,\n"+
-				"\t\tQuery:       q,\n"+
-				"\t\tHeaders:     cfg.headers,\n"+
-				"\t\tBody:        body,\n"+
-				"\t\tIdempotent:  q.Get(\"request_id\") != \"\",\n"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n"+
-				"\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &out)\n"+
-				"\tif err != nil {\n\t\treturn nil, err\n\t}\n"+
-				"\treturn &out, nil\n}\n\n", parentPathExpr)
-		}
-
-		// When single-pattern has parents, also provide CreateByParent for callers holding a parent path string.
 		if !r.IsMultiPattern && len(pat.ParentParams) > 0 {
+			parentExpr, pNeedsFmt := buildParentPathExpr(pat)
+			if pNeedsFmt {
+				needsFmt = true
+			}
 			needsStrings = true
+
+			fmt.Fprintf(&body, "// Create creates a new %s resource.\n", r.Singular)
+			fmt.Fprintf(&body, "func (s *%sService) Create(%s) (%s, error) {\n", r.PascalPlural, sigArgs, retType)
+			fmt.Fprintf(&body, "\treturn s.CreateByParent(ctx, %s, in, opts...)\n}\n\n", parentExpr)
+
 			fmt.Fprintf(&body, "// CreateByParent creates a new %s under the given parent resource path (e.g. %q).\n", r.Singular, pat.ParentTemplate)
 			fmt.Fprintf(&body, "func (s *%sService) CreateByParent(ctx context.Context, parent string, in *Create%sInput, opts ...RequestOption) (%s, error) {\n",
 				r.PascalPlural, r.PascalSingular, retType)
-			body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-			body.WriteString("\tq := make(url.Values)\n")
-			body.WriteString("\tif cfg.createID != \"\" {\n\t\tq.Set(\"id\", cfg.createID)\n\t}\n")
-			if r.Methods.Create.SupportsRequestID {
-				body.WriteString("\treqID := cfg.requestID\n\tif reqID == \"\" {\n\t\treqID = runtime.NewUUID()\n\t}\n\tq.Set(\"request_id\", reqID)\n")
-			} else {
-				body.WriteString("\tif cfg.requestID != \"\" {\n\t\tq.Set(\"request_id\", cfg.requestID)\n\t}\n")
+			writeCreateQueryAndBody(&body, r.Methods.Create.SupportsRequestID)
+			writeTransportCall(&body, transportCallSpec{
+				httpMethodExpr: "http.MethodPost",
+				pathExpr:       fmt.Sprintf("strings.Trim(parent, \"/\") + \"/%s\"", pat.CollectionSegment),
+				queryExpr:      "q",
+				bodyExpr:       "body",
+				idempotentExpr: `q.Get("request_id") != ""`,
+				isLongRunning:  r.Methods.Create.IsLongRunning,
+				respInner:      r.PascalSingular,
+			})
+			body.WriteString("}\n\n")
+		} else {
+			if parentNeedsFmt {
+				needsFmt = true
 			}
-			body.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
-			collPath := fmt.Sprintf("strings.Trim(parent, \"/\") + \"/%s\"", pat.CollectionSegment)
-			if r.Methods.Create.IsLongRunning {
-				fmt.Fprintf(&body, "\tvar op Operation[%s, any]\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-					"\t\tMethod:      http.MethodPost,\n\t\tPath:        %s,\n\t\tQuery:       q,\n\t\tHeaders:     cfg.headers,\n"+
-					"\t\tBody:        body,\n\t\tIdempotent:  q.Get(\"request_id\") != \"\",\n\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-					"\t}, &op)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\top.transport = s.transport\n\treturn &op, nil\n}\n\n",
-					r.PascalSingular, collPath)
-			} else {
-				fmt.Fprintf(&body, "\tvar out %s\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-					"\t\tMethod:      http.MethodPost,\n\t\tPath:        %s,\n\t\tQuery:       q,\n\t\tHeaders:     cfg.headers,\n"+
-					"\t\tBody:        body,\n\t\tIdempotent:  q.Get(\"request_id\") != \"\",\n\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-					"\t}, &out)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn &out, nil\n}\n\n",
-					r.PascalSingular, collPath)
+			if parentNeedsStrings {
+				needsStrings = true
 			}
+			fmt.Fprintf(&body, "// Create creates a new %s resource.\n", r.Singular)
+			fmt.Fprintf(&body, "func (s *%sService) Create(%s) (%s, error) {\n", r.PascalPlural, sigArgs, retType)
+			writeCreateQueryAndBody(&body, r.Methods.Create.SupportsRequestID)
+			writeTransportCall(&body, transportCallSpec{
+				httpMethodExpr: "http.MethodPost",
+				pathExpr:       parentPathExpr,
+				queryExpr:      "q",
+				bodyExpr:       "body",
+				idempotentExpr: `q.Get("request_id") != ""`,
+				isLongRunning:  r.Methods.Create.IsLongRunning,
+				respInner:      r.PascalSingular,
+			})
+			body.WriteString("}\n\n")
 		}
 	}
 
@@ -277,15 +354,12 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 		fmt.Fprintf(&body, "// Get fetches a %s by its canonical AEP resource path.\n", r.Singular)
 		fmt.Fprintf(&body, "func (s *%sService) Get(ctx context.Context, path string, opts ...RequestOption) (*%s, error) {\n", r.PascalPlural, r.PascalSingular)
 		body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-		fmt.Fprintf(&body, "\tvar out %s\n", r.PascalSingular)
-		body.WriteString("\terr := s.transport.Do(ctx, runtime.Request{\n" +
-			"\t\tMethod:      http.MethodGet,\n" +
-			"\t\tPath:        path,\n" +
-			"\t\tHeaders:     cfg.headers,\n" +
-			"\t\tMaxRetries:  cfg.maxRetries,\n" +
-			"\t\tRawResponse: cfg.rawResponse,\n" +
-			"\t}, &out)\n" +
-			"\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn &out, nil\n}\n\n")
+		writeTransportCall(&body, transportCallSpec{
+			httpMethodExpr: "http.MethodGet",
+			pathExpr:       "path",
+			respInner:      r.PascalSingular,
+		})
+		body.WriteString("}\n\n")
 
 		if !r.IsMultiPattern && pat.IDParam != nil {
 			resSig, resPathExpr := buildResourceIDPathHelpers(pat)
@@ -330,16 +404,13 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 			body.WriteString("\t\tif params.Skip > 0 {\n\t\t\tq.Set(\"skip\", strconv.Itoa(params.Skip))\n\t\t}\n")
 		}
 		body.WriteString("\t}\n")
-		fmt.Fprintf(&body, "\tvar page %sPage\n", r.PascalSingular)
-		fmt.Fprintf(&body, "\terr := s.transport.Do(ctx, runtime.Request{\n"+
-			"\t\tMethod:      http.MethodGet,\n"+
-			"\t\tPath:        %s,\n"+
-			"\t\tQuery:       q,\n"+
-			"\t\tHeaders:     cfg.headers,\n"+
-			"\t\tMaxRetries:  cfg.maxRetries,\n"+
-			"\t\tRawResponse: cfg.rawResponse,\n"+
-			"\t}, &page)\n"+
-			"\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn &page, nil\n}\n\n", parentPathExpr)
+		writeTransportCall(&body, transportCallSpec{
+			httpMethodExpr: "http.MethodGet",
+			pathExpr:       parentPathExpr,
+			queryExpr:      "q",
+			respInner:      r.PascalSingular + "Page",
+		})
+		body.WriteString("}\n\n")
 
 		fmt.Fprintf(&body, "// ListPages returns an iterator over pages of %s (AEP-158).\n", r.Plural)
 		fmt.Fprintf(&body, "func (s *%sService) ListPages(%s, params *List%sParams, opts ...RequestOption) iter.Seq2[*%sPage, error] {\n",
@@ -374,48 +445,41 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 		fmt.Fprintf(&body, "func (s *%sService) Update(ctx context.Context, path string, in *Update%sInput, opts ...RequestOption) (%s, error) {\n",
 			r.PascalPlural, r.PascalSingular, retType)
 		body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-		body.WriteString("\thdr := cfg.headers\n")
-		body.WriteString("\tif cfg.ifMatch != \"\" {\n\t\tif hdr == nil {\n\t\t\thdr = make(http.Header)\n\t\t}\n\t\thdr.Set(\"If-Match\", cfg.ifMatch)\n\t}\n")
+		writeIfMatchHeaderPrep(&body)
 		body.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
-		if r.Methods.Update.IsLongRunning {
-			fmt.Fprintf(&body, "\tvar op Operation[%s, any]\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      http.MethodPatch,\n\t\tPath:        path,\n\t\tHeaders:     hdr,\n"+
-				"\t\tContentType: \"application/merge-patch+json\",\n\t\tBody:        body,\n"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &op)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\top.transport = s.transport\n\treturn &op, nil\n}\n\n", r.PascalSingular)
-		} else {
-			fmt.Fprintf(&body, "\tvar out %s\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      http.MethodPatch,\n\t\tPath:        path,\n\t\tHeaders:     hdr,\n"+
-				"\t\tContentType: \"application/merge-patch+json\",\n\t\tBody:        body,\n"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &out)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn &out, nil\n}\n\n", r.PascalSingular)
-		}
+		writeTransportCall(&body, transportCallSpec{
+			httpMethodExpr: "http.MethodPatch",
+			pathExpr:       "path",
+			headersExpr:    "hdr",
+			contentType:    "application/merge-patch+json",
+			bodyExpr:       "body",
+			isLongRunning:  r.Methods.Update.IsLongRunning,
+			respInner:      r.PascalSingular,
+		})
+		body.WriteString("}\n\n")
 	}
 
-	// 10. Apply method (PUT).
+	// 10. Apply method (full-body PUT).
 	if r.Methods.Apply != nil {
 		retType := "*" + r.PascalSingular
 		if r.Methods.Apply.IsLongRunning {
 			retType = fmt.Sprintf("*Operation[%s, any]", r.PascalSingular)
 		}
-		fmt.Fprintf(&body, "// Apply declaratively creates or replaces a %s at path (AEP-134 Apply).\n", r.Singular)
+		fmt.Fprintf(&body, "// Apply declaratively creates or replaces a %s at path with a full resource payload (AEP-134 Apply).\n", r.Singular)
 		fmt.Fprintf(&body, "func (s *%sService) Apply(ctx context.Context, path string, in *Create%sInput, opts ...RequestOption) (%s, error) {\n",
 			r.PascalPlural, r.PascalSingular, retType)
 		body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-		body.WriteString("\thdr := cfg.headers\n")
-		body.WriteString("\tif cfg.ifMatch != \"\" {\n\t\tif hdr == nil {\n\t\t\thdr = make(http.Header)\n\t\t}\n\t\thdr.Set(\"If-Match\", cfg.ifMatch)\n\t}\n")
+		writeIfMatchHeaderPrep(&body)
 		body.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
-		if r.Methods.Apply.IsLongRunning {
-			fmt.Fprintf(&body, "\tvar op Operation[%s, any]\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      http.MethodPut,\n\t\tPath:        path,\n\t\tHeaders:     hdr,\n\t\tBody:        body,\n"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &op)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\top.transport = s.transport\n\treturn &op, nil\n}\n\n", r.PascalSingular)
-		} else {
-			fmt.Fprintf(&body, "\tvar out %s\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      http.MethodPut,\n\t\tPath:        path,\n\t\tHeaders:     hdr,\n\t\tBody:        body,\n"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &out)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn &out, nil\n}\n\n", r.PascalSingular)
-		}
+		writeTransportCall(&body, transportCallSpec{
+			httpMethodExpr: "http.MethodPut",
+			pathExpr:       "path",
+			headersExpr:    "hdr",
+			bodyExpr:       "body",
+			isLongRunning:  r.Methods.Apply.IsLongRunning,
+			respInner:      r.PascalSingular,
+		})
+		body.WriteString("}\n\n")
 	}
 
 	// 11. Delete method.
@@ -428,30 +492,32 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 			fmt.Fprintf(&body, "func (s *%sService) Delete(ctx context.Context, path string, opts ...RequestOption) error {\n", r.PascalPlural)
 		}
 		body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-		body.WriteString("\thdr := cfg.headers\n")
-		body.WriteString("\tif cfg.ifMatch != \"\" {\n\t\tif hdr == nil {\n\t\t\thdr = make(http.Header)\n\t\t}\n\t\thdr.Set(\"If-Match\", cfg.ifMatch)\n\t}\n")
+		writeIfMatchHeaderPrep(&body)
+		queryExpr := ""
 		if r.Methods.Delete.SupportsForce {
 			body.WriteString("\tvar q url.Values\n\tif cfg.force != nil {\n\t\tq = make(url.Values)\n\t\tq.Set(\"force\", strconv.FormatBool(*cfg.force))\n\t}\n")
+			queryExpr = "q"
 		}
-		queryField := ""
-		if r.Methods.Delete.SupportsForce {
-			queryField = "\t\tQuery:       q,\n"
-		}
-		if r.Methods.Delete.IsLongRunning {
-			fmt.Fprintf(&body, "\tvar op Operation[struct{}, any]\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      http.MethodDelete,\n\t\tPath:        path,\n%s\t\tHeaders:     hdr,\n"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &op)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\top.transport = s.transport\n\treturn &op, nil\n}\n\n", queryField)
-		} else {
-			fmt.Fprintf(&body, "\treturn s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      http.MethodDelete,\n\t\tPath:        path,\n%s\t\tHeaders:     hdr,\n"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, nil)\n}\n\n", queryField)
-		}
+		writeTransportCall(&body, transportCallSpec{
+			httpMethodExpr: "http.MethodDelete",
+			pathExpr:       "path",
+			queryExpr:      queryExpr,
+			headersExpr:    "hdr",
+			isLongRunning:  r.Methods.Delete.IsLongRunning,
+		})
+		body.WriteString("}\n\n")
 	}
 
 	// 12. Custom methods (AEP-136).
 	for _, cm := range r.CustomMethods {
+		httpConst, err := customMethodHTTPConst(cm.HTTPMethod)
+		if err != nil {
+			return "", fmt.Errorf("custom method %q: %w", cm.Name, err)
+		}
+		if httpConst == "http.MethodGet" && cm.RequestType != nil {
+			return "", fmt.Errorf("custom method %q uses GET with a request body schema, which is not supported", cm.Name)
+		}
+
 		if cm.IsCollection {
 			if parentNeedsFmt {
 				needsFmt = true
@@ -475,7 +541,7 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 			targetPathExpr = fmt.Sprintf("strings.TrimRight(path, \"/\") + \":%s\"", cm.Name)
 		}
 
-		hasReq := cm.RequestType != nil && cm.HTTPMethod != "GET"
+		hasReq := cm.RequestType != nil
 		if hasReq {
 			reqExpr, nj := goTypeExpr(cm.RequestType, false)
 			if nj {
@@ -485,9 +551,8 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 		}
 		sigArgs += ", opts ...RequestOption"
 
-		respInner := "struct{}"
-		hasResp := cm.ResponseType != nil
-		if hasResp {
+		respInner := ""
+		if cm.ResponseType != nil {
 			respExpr, nj := goTypeExpr(cm.ResponseType, true)
 			if nj {
 				needsJSON = true
@@ -495,57 +560,35 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 			respInner = respExpr
 		}
 
-		httpConst := "http.MethodPost"
-		if cm.HTTPMethod == "GET" {
-			httpConst = "http.MethodGet"
-		}
-
 		fmt.Fprintf(&body, "// %s invokes the custom method :%s on %s.\n", cm.PascalName, cm.Name, r.Singular)
-		if cm.IsLongRunning {
-			fmt.Fprintf(&body, "func (s *%sService) %s(%s) (*Operation[%s, any], error) {\n", r.PascalPlural, cm.PascalName, sigArgs, respInner)
-			body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-			bodyField := ""
-			if hasReq {
-				body.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
-				bodyField = "\t\tBody:        body,\n"
-			} else if cm.HTTPMethod == "POST" {
-				bodyField = "\t\tBody:        struct{}{},\n"
+		switch {
+		case cm.IsLongRunning:
+			inner := respInner
+			if inner == "" {
+				inner = "struct{}"
 			}
-			fmt.Fprintf(&body, "\tvar op Operation[%s, any]\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      %s,\n\t\tPath:        %s,\n\t\tHeaders:     cfg.headers,\n%s"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &op)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\top.transport = s.transport\n\treturn &op, nil\n}\n\n",
-				respInner, httpConst, targetPathExpr, bodyField)
-		} else if hasResp {
+			fmt.Fprintf(&body, "func (s *%sService) %s(%s) (*Operation[%s, any], error) {\n", r.PascalPlural, cm.PascalName, sigArgs, inner)
+		case respInner != "":
 			fmt.Fprintf(&body, "func (s *%sService) %s(%s) (*%s, error) {\n", r.PascalPlural, cm.PascalName, sigArgs, respInner)
-			body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-			bodyField := ""
-			if hasReq {
-				body.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
-				bodyField = "\t\tBody:        body,\n"
-			} else if cm.HTTPMethod == "POST" {
-				bodyField = "\t\tBody:        struct{}{},\n"
-			}
-			fmt.Fprintf(&body, "\tvar out %s\n\terr := s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      %s,\n\t\tPath:        %s,\n\t\tHeaders:     cfg.headers,\n%s"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, &out)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn &out, nil\n}\n\n",
-				respInner, httpConst, targetPathExpr, bodyField)
-		} else {
+		default:
 			fmt.Fprintf(&body, "func (s *%sService) %s(%s) error {\n", r.PascalPlural, cm.PascalName, sigArgs)
-			body.WriteString("\tcfg := buildRequestConfig(opts)\n")
-			bodyField := ""
-			if hasReq {
-				body.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
-				bodyField = "\t\tBody:        body,\n"
-			} else if cm.HTTPMethod == "POST" {
-				bodyField = "\t\tBody:        struct{}{},\n"
-			}
-			fmt.Fprintf(&body, "\treturn s.transport.Do(ctx, runtime.Request{\n"+
-				"\t\tMethod:      %s,\n\t\tPath:        %s,\n\t\tHeaders:     cfg.headers,\n%s"+
-				"\t\tMaxRetries:  cfg.maxRetries,\n\t\tRawResponse: cfg.rawResponse,\n"+
-				"\t}, nil)\n}\n\n", httpConst, targetPathExpr, bodyField)
 		}
+		body.WriteString("\tcfg := buildRequestConfig(opts)\n")
+		bodyExpr := ""
+		if hasReq {
+			body.WriteString("\tvar body any = in\n\tif in == nil {\n\t\tbody = struct{}{}\n\t}\n")
+			bodyExpr = "body"
+		} else if httpConst == "http.MethodPost" || httpConst == "http.MethodPut" || httpConst == "http.MethodPatch" {
+			bodyExpr = "struct{}{}"
+		}
+		writeTransportCall(&body, transportCallSpec{
+			httpMethodExpr: httpConst,
+			pathExpr:       targetPathExpr,
+			bodyExpr:       bodyExpr,
+			isLongRunning:  cm.IsLongRunning,
+			respInner:      respInner,
+		})
+		body.WriteString("}\n\n")
 	}
 
 	var out bytes.Buffer
@@ -585,7 +628,32 @@ func renderResourceGo(pkgName, runtimeImport string, r *model.Resource) string {
 	fmt.Fprintf(&out, "\t%q\n", runtimeImport)
 	out.WriteString(")\n\n")
 	out.Write(body.Bytes())
-	return out.String()
+	return out.String(), nil
+}
+
+func buildParentPathExpr(pat model.Pattern) (expr string, needsFmt bool) {
+	if len(pat.Segments) < 4 {
+		return `""`, false
+	}
+	parentSegments := pat.Segments[:len(pat.Segments)-2]
+	var tmplParts []string
+	var fmtArgs []string
+	paramIdx := 0
+	for _, seg := range parentSegments {
+		if strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
+			p := pat.ParentParams[paramIdx]
+			paramIdx++
+			argName := model.GoSafeIdent(p.CamelName)
+			tmplParts = append(tmplParts, "%s")
+			fmtArgs = append(fmtArgs, fmt.Sprintf("runtime.EscapeSegment(%s)", argName))
+		} else {
+			tmplParts = append(tmplParts, seg)
+		}
+	}
+	if len(fmtArgs) == 0 {
+		return fmt.Sprintf("%q", strings.Join(tmplParts, "/")), false
+	}
+	return fmt.Sprintf("fmt.Sprintf(%q, %s)", strings.Join(tmplParts, "/"), strings.Join(fmtArgs, ", ")), true
 }
 
 func buildCollectionPathHelpers(r *model.Resource, pat model.Pattern) (sig, pathExpr string, needsFmt, needsStrings bool) {
