@@ -349,6 +349,101 @@ func TestToSnakeAndPascalNaming(t *testing.T) {
 	assert.Equal(t, "publisherID", ToCamelCase("publisher_id"))
 }
 
+func TestLowerRecursiveCompositionAndRefCycles(t *testing.T) {
+	oas := &openapi.OpenAPI{
+		OpenAPI: "3.1.0",
+		Servers: []openapi.Server{{URL: "https://example.com"}},
+		Paths: map[string]*openapi.PathItem{
+			"/nodes/{node_id}": {
+				Get: &openapi.Operation{
+					Responses: map[string]openapi.Response{
+						"200": {
+							Content: map[string]openapi.MediaType{
+								"application/json": {
+									Schema: &openapi.Schema{Ref: "#/components/schemas/node"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Components: openapi.Components{
+			Schemas: map[string]openapi.Schema{
+				"node": {
+					Type: "object",
+					XAEPResource: &openapi.XAEPResource{
+						Singular: "node",
+						Plural:   "nodes",
+						Patterns: []string{"/nodes/{node_id}"},
+					},
+					Properties: map[string]openapi.Schema{
+						"path":   {Type: "string", ReadOnly: true},
+						"expr":   {Ref: "#/components/schemas/Expr"},
+						"nested": {Ref: "#/components/schemas/Composite"},
+						"loop":   {Ref: "#/components/schemas/AliasA"},
+					},
+				},
+				// Self-referential oneOf component schema.
+				"Expr": {
+					OneOf: []openapi.Schema{
+						{Type: "string"},
+						{
+							Type: "object",
+							Properties: map[string]openapi.Schema{
+								"child": {Ref: "#/components/schemas/Expr"},
+							},
+						},
+					},
+				},
+				// Self-referential allOf component schema.
+				"Composite": {
+					AllOf: []openapi.Schema{
+						{
+							Type: "object",
+							Properties: map[string]openapi.Schema{
+								"label": {Type: "string"},
+								"self":  {Ref: "#/components/schemas/Composite"},
+							},
+						},
+					},
+				},
+				// Direct $ref -> $ref cycle.
+				"AliasA": {Ref: "#/components/schemas/AliasB"},
+				"AliasB": {Ref: "#/components/schemas/AliasA"},
+			},
+		},
+	}
+
+	apiSpec, err := api.GetAPI(oas, "", "")
+	require.NoError(t, err)
+
+	spec, err := Lower(apiSpec, oas)
+	require.NoError(t, err)
+
+	typeByName := map[string]*NamedType{}
+	for _, nt := range spec.Types {
+		typeByName[nt.Name] = nt
+	}
+	require.Contains(t, typeByName, "Expr")
+	assert.Equal(t, NamedTypeUnion, typeByName["Expr"].Kind)
+	assert.NotContains(t, typeByName, "Expr2", "self-referential oneOf must reuse Expr instead of allocating Expr2")
+
+	require.Contains(t, typeByName, "Composite")
+	assert.Equal(t, NamedTypeObject, typeByName["Composite"].Kind)
+	assert.NotContains(t, typeByName, "Composite2", "self-referential allOf must reuse Composite instead of allocating Composite2")
+
+	var loopField *Field
+	for _, f := range spec.Resources[0].Fields {
+		if f.JSONName == "loop" {
+			loopField = f
+		}
+	}
+	require.NotNil(t, loopField)
+	assert.True(t, loopField.Type.Recursive)
+	assert.True(t, loopField.Type.IsFreeFormJSON)
+}
+
 func fieldJSONNames(fields []*Field) []string {
 	out := make([]string, 0, len(fields))
 	for _, f := range fields {

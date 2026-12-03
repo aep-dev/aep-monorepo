@@ -13,22 +13,34 @@ import (
 
 // File represents an optional aepgen.yaml configuration file.
 type File struct {
-	Spec       string   `yaml:"spec"`
-	ServerURL  string   `yaml:"server_url,omitempty"`
-	PathPrefix string   `yaml:"path_prefix,omitempty"`
-	Targets    []Target `yaml:"targets"`
+	// Spec is the file path or HTTP(S) URL of the OpenAPI or aepc resource definition.
+	Spec string `yaml:"spec"`
+	// ServerURL optionally overrides the server URL declared in the input specification.
+	ServerURL string `yaml:"server_url,omitempty"`
+	// PathPrefix optionally strips a leading path prefix from OpenAPI paths before parsing.
+	PathPrefix string `yaml:"path_prefix,omitempty"`
+	// Targets lists the code generation targets to emit from Spec.
+	Targets []Target `yaml:"targets"`
 }
 
 // Target configures one output target in aepgen.yaml.
 type Target struct {
-	Lang            string `yaml:"lang"`
-	Out             string `yaml:"out"`
-	Module          string `yaml:"module,omitempty"`
-	Package         string `yaml:"package,omitempty"`
-	Provider        string `yaml:"provider,omitempty"`
+	// Lang identifies the target generator (for example "go" or "terraform").
+	Lang string `yaml:"lang"`
+	// Out is the output directory for generated files, resolved relative to the config file.
+	Out string `yaml:"out"`
+	// Module is the Go module import path for Go SDK or Terraform provider targets.
+	Module string `yaml:"module,omitempty"`
+	// Package overrides the generated package identifier.
+	Package string `yaml:"package,omitempty"`
+	// Provider is the Terraform provider short name (for example "bookstore").
+	Provider string `yaml:"provider,omitempty"`
+	// RegistryAddress is the Terraform Registry address for the generated provider.
 	RegistryAddress string `yaml:"registry_address,omitempty"`
-	GoSDKModule     string `yaml:"go_sdk_module,omitempty"`
-	Version         string `yaml:"version,omitempty"`
+	// GoSDKModule points a Terraform provider target at an external Go SDK module instead of embedding internal/sdk/.
+	GoSDKModule string `yaml:"go_sdk_module,omitempty"`
+	// Version is the initial package or provider version string.
+	Version string `yaml:"version,omitempty"`
 }
 
 // ToGenOptions converts a Target entry to gen.Options.

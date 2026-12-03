@@ -103,3 +103,42 @@ func TestManifestDryRunAndValidation(t *testing.T) {
 	_, err = Write(dir, []File{{Path: FileName, Content: []byte("{}")}}, WriteOptions{Target: "go"})
 	require.Error(t, err)
 }
+
+func TestManifestProtectsUntrackedCollidingFiles(t *testing.T) {
+	dir := t.TempDir()
+
+	// Pre-existing user file collides with a generated path on first run (no manifest yet).
+	userContent := []byte("package sdk\n// hand-written before aepgen\n")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "client.go"), userContent, 0o644))
+
+	_, err := Write(dir, []File{
+		{Path: "client.go", Content: []byte("package sdk\n// generated\n")},
+		{Path: "other.go", Content: []byte("package sdk\n// should not be written on conflict\n")},
+	}, WriteOptions{Target: "go"})
+	var modErr *ModifiedFilesError
+	require.ErrorAs(t, err, &modErr)
+	assert.Equal(t, []string{"client.go"}, modErr.Paths)
+
+	// Verify atomic pre-flight: neither client.go was overwritten nor other.go was created.
+	got, err := os.ReadFile(filepath.Join(dir, "client.go"))
+	require.NoError(t, err)
+	assert.Equal(t, string(userContent), string(got))
+	_, err = os.Stat(filepath.Join(dir, "other.go"))
+	assert.True(t, errors.Is(err, os.ErrNotExist))
+
+	// With Force: true, the overwrite proceeds cleanly.
+	res, err := Write(dir, []File{
+		{Path: "client.go", Content: []byte("package sdk\n// generated\n")},
+	}, WriteOptions{Target: "go", Force: true})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"client.go"}, res.Updated)
+
+	// On subsequent regeneration, a newly added user file colliding with a new resource is also protected.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "book.go"), []byte("package sdk\n// user book\n"), 0o644))
+	_, err = Write(dir, []File{
+		{Path: "client.go", Content: []byte("package sdk\n// generated\n")},
+		{Path: "book.go", Content: []byte("package sdk\n// generated book\n")},
+	}, WriteOptions{Target: "go"})
+	require.ErrorAs(t, err, &modErr)
+	assert.Equal(t, []string{"book.go"}, modErr.Paths)
+}

@@ -27,17 +27,24 @@ const (
 
 // Options configures spec loading.
 type Options struct {
-	ServerURL  string
+	// ServerURL optionally overrides the server URL declared in the input spec.
+	ServerURL string
+	// PathPrefix optionally strips a leading path prefix from OpenAPI paths.
 	PathPrefix string
+	// HTTPClient is used when fetching remote HTTP(S) specifications; defaults to a 30s timeout client.
 	HTTPClient *http.Client
 }
 
 // LoadedSpec holds the canonical *api.API alongside the original *openapi.OpenAPI
 // (when the input was an OpenAPI document).
 type LoadedSpec struct {
-	API        *api.API
-	OpenAPI    *openapi.OpenAPI
-	Source     string
+	// API is the canonical AEP API representation parsed by aep-lib-go.
+	API *api.API
+	// OpenAPI is the original OpenAPI document when SourceKind is SourceKindOpenAPI, or nil for aepc inputs.
+	OpenAPI *openapi.OpenAPI
+	// Source is the file path, URL, or label passed to Load or LoadBytes.
+	Source string
+	// SourceKind identifies whether the input was parsed as OpenAPI or aepc YAML.
 	SourceKind SourceKind
 }
 

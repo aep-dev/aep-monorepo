@@ -25,7 +25,8 @@ const FormatVersion = 1
 // File represents a single file emitted by a generator.
 type File struct {
 	// Path is a slash-separated path relative to the output directory.
-	Path    string
+	Path string
+	// Content is the raw file payload to write to disk.
 	Content []byte
 	// Mode is the file permission mode. Zero defaults to 0o644.
 	Mode fs.FileMode
@@ -33,39 +34,51 @@ type File struct {
 
 // Manifest records the files owned by aepgen in an output directory.
 type Manifest struct {
-	Version int                  `json:"version"`
-	Target  string               `json:"target"`
-	Files   map[string]FileEntry `json:"files"`
+	// Version is the manifest schema format version.
+	Version int `json:"version"`
+	// Target is the generator target name (for example "go" or "terraform").
+	Target string `json:"target"`
+	// Files maps each managed slash-separated relative path to its checksum metadata.
+	Files map[string]FileEntry `json:"files"`
 }
 
 // FileEntry records metadata for a single managed file.
 type FileEntry struct {
+	// SHA256 is the lowercase hex-encoded SHA-256 digest of the generated content.
 	SHA256 string `json:"sha256"`
 }
 
 // WriteOptions controls how Write applies generated files to disk.
 type WriteOptions struct {
+	// Target is the generator target name recorded in the manifest.
 	Target string
-	Force  bool
+	// Force overwrites hand-modified generated files and colliding untracked files.
+	Force bool
+	// DryRun computes the WriteResult without creating, modifying, or deleting files on disk.
 	DryRun bool
 }
 
 // WriteResult summarizes the actions performed by Write.
 type WriteResult struct {
-	Created   []string
-	Updated   []string
+	// Created lists relative paths of newly created files.
+	Created []string
+	// Updated lists relative paths of existing files whose contents changed.
+	Updated []string
+	// Unchanged lists relative paths of files whose contents already matched disk.
 	Unchanged []string
-	Deleted   []string
+	// Deleted lists relative paths of stale generated files removed from disk.
+	Deleted []string
 }
 
 // ModifiedFilesError is returned when previously generated files were edited on
-// disk and Force is false.
+// disk or untracked user files collide with generated output paths and Force is false.
 type ModifiedFilesError struct {
+	// Paths lists the sorted relative paths that would be overwritten.
 	Paths []string
 }
 
 func (e *ModifiedFilesError) Error() string {
-	return fmt.Sprintf("refusing to overwrite hand-modified generated files (re-run with --force to overwrite): %s", strings.Join(e.Paths, ", "))
+	return fmt.Sprintf("refusing to overwrite hand-modified or untracked files (re-run with --force to overwrite): %s", strings.Join(e.Paths, ", "))
 }
 
 // Read loads .aepgen-manifest.json from outDir. If it does not exist, Read
@@ -107,25 +120,48 @@ func Write(outDir string, files []File, opts WriteOptions) (*WriteResult, error)
 		return nil, err
 	}
 
-	// Check for hand-modified generated files before modifying anything on disk.
-	if prev != nil && !opts.Force {
-		var modified []string
-		for relPath, entry := range prev.Files {
-			diskPath := filepath.Join(outDir, filepath.FromSlash(relPath))
+	// Pre-flight check: detect hand-modified managed files AND pre-existing
+	// untracked files at generated output paths before writing anything to disk.
+	if !opts.Force {
+		conflicts := map[string]struct{}{}
+		if prev != nil {
+			for relPath, entry := range prev.Files {
+				diskPath := filepath.Join(outDir, filepath.FromSlash(relPath))
+				diskBytes, err := os.ReadFile(diskPath)
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					return nil, fmt.Errorf("checking managed file %s: %w", relPath, err)
+				}
+				if hashBytes(diskBytes) != entry.SHA256 {
+					conflicts[relPath] = struct{}{}
+				}
+			}
+		}
+		for _, f := range normalized {
+			if isTracked(prev, f.Path) {
+				continue
+			}
+			diskPath := filepath.Join(outDir, filepath.FromSlash(f.Path))
 			diskBytes, err := os.ReadFile(diskPath)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
 			if err != nil {
-				return nil, fmt.Errorf("checking managed file %s: %w", relPath, err)
+				return nil, fmt.Errorf("checking untracked file %s: %w", f.Path, err)
 			}
-			if hashBytes(diskBytes) != entry.SHA256 {
-				modified = append(modified, relPath)
+			if hashBytes(diskBytes) != hashBytes(f.Content) {
+				conflicts[f.Path] = struct{}{}
 			}
 		}
-		if len(modified) > 0 {
-			sort.Strings(modified)
-			return nil, &ModifiedFilesError{Paths: modified}
+		if len(conflicts) > 0 {
+			paths := make([]string, 0, len(conflicts))
+			for p := range conflicts {
+				paths = append(paths, p)
+			}
+			sort.Strings(paths)
+			return nil, &ModifiedFilesError{Paths: paths}
 		}
 	}
 
@@ -208,6 +244,14 @@ func Write(outDir string, files []File, opts WriteOptions) (*WriteResult, error)
 	}
 
 	return res, nil
+}
+
+func isTracked(m *Manifest, relPath string) bool {
+	if m == nil {
+		return false
+	}
+	_, ok := m.Files[relPath]
+	return ok
 }
 
 func normalizeAndValidateFiles(files []File) ([]File, error) {

@@ -539,7 +539,7 @@ func (l *lowerer) lowerSchema(schema *openapi.Schema, suggestedName string, stac
 
 	// Handle allOf by merging properties and required fields across branches.
 	if len(schema.AllOf) > 0 {
-		merged, err := l.mergeAllOf(schema)
+		merged, err := l.mergeAllOf(schema, stack)
 		if err != nil {
 			return nil, err
 		}
@@ -697,28 +697,51 @@ func (l *lowerer) lowerRef(schema *openapi.Schema, stack map[string]bool) (*Type
 		return &TypeRef{
 			Kind:      kind,
 			RefName:   existingName,
-			Recursive: stack[existingName],
+			Recursive: stack[existingName] || stack[schema.Ref],
 		}, nil
 	}
 
-	resolved, err := l.resolveRef(schema)
+	if stack[schema.Ref] {
+		return &TypeRef{Kind: TypeAny, IsFreeFormJSON: true, Recursive: true}, nil
+	}
+
+	resolved, err := l.resolveRefOneHop(schema)
 	if err != nil || resolved == nil {
 		// External or unresolvable ref (e.g. remote aep.dev schema) falls back cleanly.
 		return &TypeRef{Kind: TypeAny, IsFreeFormJSON: true}, nil
 	}
 
-	// If the referenced schema is a primitive/array/map without properties/enum, lower inline.
+	// Follow $ref -> $ref chains with cycle tracking.
+	if resolved.Ref != "" {
+		next := cloneStack(stack)
+		next[schema.Ref] = true
+		return l.lowerSchema(resolved, ToPascalCase(refKey), next)
+	}
+
+	// If the referenced schema is a primitive/array/map without properties/enum/composition, lower inline.
 	if resolved.Type != "object" && len(resolved.Properties) == 0 && len(resolved.Enum) == 0 && len(resolved.OneOf) == 0 && len(resolved.AnyOf) == 0 && len(resolved.AllOf) == 0 {
-		return l.lowerSchema(resolved, ToPascalCase(refKey), stack)
+		next := cloneStack(stack)
+		next[schema.Ref] = true
+		return l.lowerSchema(resolved, ToPascalCase(refKey), next)
 	}
 
 	typeName := l.allocateTypeName(ToPascalCase(refKey))
 	l.refToTypeName[schema.Ref] = typeName
 	nextStack := cloneStack(stack)
 	nextStack[typeName] = true
+	nextStack[schema.Ref] = true
 
-	// Lower using the already-allocated typeName without re-allocating.
-	if len(resolved.Properties) > 0 || (resolved.Type == "object" && len(resolved.Properties) > 0) {
+	// Merge allOf component schemas while keeping refToTypeName registered for self-references.
+	if len(resolved.AllOf) > 0 {
+		merged, err := l.mergeAllOf(resolved, nextStack)
+		if err != nil {
+			return nil, err
+		}
+		resolved = merged
+	}
+
+	// Named object component schema.
+	if len(resolved.Properties) > 0 {
 		nt := &NamedType{
 			Name:        typeName,
 			Kind:        NamedTypeObject,
@@ -733,34 +756,105 @@ func (l *lowerer) lowerRef(schema *openapi.Schema, stack map[string]bool) (*Type
 		return &TypeRef{Kind: TypeObject, RefName: typeName}, nil
 	}
 
-	// For enum/union/allOf/map component schemas, release the pre-allocated slot and delegate.
+	// Named union component schema (oneOf / anyOf) with cycle-safe pre-registration.
+	if len(resolved.OneOf) > 0 || len(resolved.AnyOf) > 0 {
+		branches := resolved.OneOf
+		if len(branches) == 0 {
+			branches = resolved.AnyOf
+		}
+		var nonNull []openapi.Schema
+		for _, br := range branches {
+			if br.Type == "null" && br.Ref == "" && len(br.Properties) == 0 {
+				continue
+			}
+			nonNull = append(nonNull, br)
+		}
+		if len(nonNull) == 1 {
+			delete(l.reservedNames, typeName)
+			delete(l.refToTypeName, schema.Ref)
+			only := nonNull[0]
+			return l.lowerSchema(&only, ToPascalCase(refKey), nextStack)
+		}
+		if len(nonNull) > 1 {
+			nt := &NamedType{
+				Name:        typeName,
+				Kind:        NamedTypeUnion,
+				Description: resolved.Description,
+			}
+			l.namedTypes[typeName] = nt
+			for i, br := range nonNull {
+				brCopy := br
+				vRef, err := l.lowerSchema(&brCopy, fmt.Sprintf("%sVariant%d", typeName, i+1), nextStack)
+				if err != nil {
+					return nil, err
+				}
+				nt.Variants = append(nt.Variants, vRef)
+			}
+			return &TypeRef{Kind: TypeUnion, RefName: typeName}, nil
+		}
+	}
+
+	// Named enum component schema.
+	if len(resolved.Enum) > 0 && (resolved.Type == "string" || resolved.Type == "integer" || resolved.Type == "") {
+		enumBase := TypeString
+		if resolved.Type == "integer" {
+			enumBase = TypeInt64
+		}
+		vals := make([]EnumValue, 0, len(resolved.Enum))
+		for i, raw := range resolved.Enum {
+			label := ToPascalCase(fmt.Sprintf("%v", raw))
+			if label == "" {
+				label = fmt.Sprintf("Value%d", i+1)
+			}
+			vals = append(vals, EnumValue{
+				Name:  typeName + label,
+				Value: raw,
+			})
+		}
+		l.namedTypes[typeName] = &NamedType{
+			Name:        typeName,
+			Kind:        NamedTypeEnum,
+			Description: resolved.Description,
+			EnumType:    enumBase,
+			EnumValues:  vals,
+		}
+		return &TypeRef{Kind: TypeEnum, RefName: typeName, Format: resolved.Format}, nil
+	}
+
+	// Pure map / free-form object component schema: release reserved name and lower inline.
 	delete(l.reservedNames, typeName)
 	delete(l.refToTypeName, schema.Ref)
-	ref, err := l.lowerSchema(resolved, ToPascalCase(refKey), nextStack)
-	if err != nil {
-		return nil, err
-	}
-	if ref.RefName != "" {
-		l.refToTypeName[schema.Ref] = ref.RefName
-	}
-	return ref, nil
+	return l.lowerSchema(resolved, ToPascalCase(refKey), nextStack)
 }
 
-func (l *lowerer) resolveRef(schema *openapi.Schema) (*openapi.Schema, error) {
-	if strings.HasPrefix(schema.Ref, "#/") {
-		if l.oas != nil {
-			return l.oas.DereferenceSchema(*schema)
-		}
-		key := refBaseName(schema.Ref)
-		if s, ok := l.apiSpec.Schemas[key]; ok {
-			return s, nil
+// resolveRefOneHop looks up a single local #$ref hop without recursively
+// following chained $refs, allowing lowerRef to detect and break cycles.
+func (l *lowerer) resolveRefOneHop(schema *openapi.Schema) (*openapi.Schema, error) {
+	if !strings.HasPrefix(schema.Ref, "#/") {
+		return nil, fmt.Errorf("external ref %q skipped", schema.Ref)
+	}
+	key := refBaseName(schema.Ref)
+	if l.oas != nil {
+		if l.oas.OASVersion() == openapi.OAS2 {
+			if s, ok := l.oas.Definitions[key]; ok {
+				sCopy := s
+				return &sCopy, nil
+			}
+		} else {
+			if s, ok := l.oas.Components.Schemas[key]; ok {
+				sCopy := s
+				return &sCopy, nil
+			}
 		}
 		return nil, fmt.Errorf("schema %q not found", schema.Ref)
 	}
-	return nil, fmt.Errorf("external ref %q skipped", schema.Ref)
+	if s, ok := l.apiSpec.Schemas[key]; ok {
+		return s, nil
+	}
+	return nil, fmt.Errorf("schema %q not found", schema.Ref)
 }
 
-func (l *lowerer) mergeAllOf(schema *openapi.Schema) (*openapi.Schema, error) {
+func (l *lowerer) mergeAllOf(schema *openapi.Schema, stack map[string]bool) (*openapi.Schema, error) {
 	merged := &openapi.Schema{
 		Type:        "object",
 		Description: schema.Description,
@@ -772,12 +866,28 @@ func (l *lowerer) mergeAllOf(schema *openapi.Schema) (*openapi.Schema, error) {
 	}
 	for _, part := range schema.AllOf {
 		p := &part
-		if p.Ref != "" {
-			resolved, err := l.resolveRef(p)
+		seenRefs := cloneStack(stack)
+		for p.Ref != "" {
+			if seenRefs[p.Ref] {
+				p = nil
+				break
+			}
+			seenRefs[p.Ref] = true
+			resolved, err := l.resolveRefOneHop(p)
 			if err != nil {
 				return nil, err
 			}
 			p = resolved
+		}
+		if p == nil {
+			continue
+		}
+		if len(p.AllOf) > 0 {
+			sub, err := l.mergeAllOf(p, seenRefs)
+			if err != nil {
+				return nil, err
+			}
+			p = sub
 		}
 		for k, v := range p.Properties {
 			merged.Properties[k] = v
