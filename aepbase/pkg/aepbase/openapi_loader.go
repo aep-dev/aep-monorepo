@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/api"
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/cases"
@@ -83,9 +84,6 @@ func (s *State) LoadOpenAPIBytes(data []byte, pathPrefix string) error {
 	}
 
 	for _, def := range defs {
-		if def.Singular == metaResourceSingular || def.Singular == operationResourceSingular {
-			continue
-		}
 		if def.Singular == user.UserResourceSingular && s.UsersEnabled() {
 			continue
 		}
@@ -94,11 +92,11 @@ func (s *State) LoadOpenAPIBytes(data []byte, pathPrefix string) error {
 		}
 
 		defCopy := def
-		if err := meta.SaveDefinition(s.DB, &defCopy); err != nil {
-			return fmt.Errorf("saving resource definition %q: %w", def.Singular, err)
-		}
 		if err := s.AddResource(defCopy); err != nil {
 			return fmt.Errorf("registering resource %q from OpenAPI: %w", def.Singular, err)
+		}
+		if err := meta.SaveDefinition(s.DB, &defCopy); err != nil {
+			return fmt.Errorf("saving resource definition %q: %w", def.Singular, err)
 		}
 	}
 

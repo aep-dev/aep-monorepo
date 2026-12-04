@@ -340,3 +340,52 @@ func TestLoadOpenAPI_Errors(t *testing.T) {
 		t.Error("expected error for HTTP 404 response")
 	}
 }
+
+func TestLoadOpenAPI_AddResourceFailureDoesNotPersistDefinition(t *testing.T) {
+	// A resource with a binary field fails AddResource when file fields are disabled;
+	// verify no broken definition is left in _aep_resource_definitions.
+	spec := `
+openapi: "3.1.0"
+info:
+  title: Files API
+  version: "1.0.0"
+paths:
+  /documents:
+    post:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/document"
+  /documents/{document_id}:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/document"
+components:
+  schemas:
+    document:
+      type: object
+      x-aep-resource:
+        singular: document
+        plural: documents
+      properties:
+        content:
+          type: binary
+`
+	state := newTestState(t)
+	if err := state.LoadOpenAPIBytes([]byte(spec), ""); err == nil {
+		t.Fatal("expected LoadOpenAPIBytes to fail when file fields are disabled")
+	}
+	defs, err := meta.LoadAll(state.DB)
+	if err != nil {
+		t.Fatalf("meta.LoadAll: %v", err)
+	}
+	if len(defs) != 0 {
+		t.Fatalf("expected no persisted definitions after AddResource failure, got %d: %+v", len(defs), defs)
+	}
+}
