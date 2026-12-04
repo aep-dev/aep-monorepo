@@ -210,7 +210,8 @@ func openAPIToJSON(data []byte) ([]byte, error) {
 
 func readOpenAPIBytes(pathOrURL string) ([]byte, error) {
 	if isHTTPURL(pathOrURL) {
-		resp, err := http.Get(pathOrURL)
+		client := &http.Client{Timeout: 30 * time.Second}
+		resp, err := client.Get(pathOrURL)
 		if err != nil {
 			return nil, err
 		}
