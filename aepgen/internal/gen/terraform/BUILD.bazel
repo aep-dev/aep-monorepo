@@ -1,0 +1,63 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "terraform",
+    srcs = [
+        "generator.go",
+        "render_datasource.go",
+        "render_docs.go",
+        "render_models.go",
+        "render_provider.go",
+        "render_resource.go",
+        "schema_types.go",
+        "templates.go",
+    ],
+    embedsrcs = [
+        "templates/GNUmakefile.j2",
+        "templates/README.md.j2",
+        "templates/SKILL.md.j2",
+        "templates/data_source_collection.go.j2",
+        "templates/data_source_collection.tf.j2",
+        "templates/data_source_singular.go.j2",
+        "templates/data_source_singular.tf.j2",
+        "templates/docs_datasource_collection.md.j2",
+        "templates/docs_datasource_singular.md.j2",
+        "templates/docs_index.md.j2",
+        "templates/docs_resource.md.j2",
+        "templates/go.mod.j2",
+        "templates/goreleaser.yml.j2",
+        "templates/helpers.go.j2",
+        "templates/import.sh.j2",
+        "templates/main.go.j2",
+        "templates/models_nested.go.j2",
+        "templates/partials.j2",
+        "templates/provider.go.j2",
+        "templates/provider.tf.j2",
+        "templates/provider_test.go.j2",
+        "templates/resource.go.j2",
+        "templates/resource.tf.j2",
+        "templates/terraform-registry-manifest.json.j2",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/terraform",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = [
+        "//aepgen/internal/gen",
+        "//aepgen/internal/gen/golang",
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+        "//aepgen/internal/render",
+    ],
+)
+
+go_test(
+    name = "terraform_test",
+    srcs = ["generator_test.go"],
+    deps = [
+        ":terraform",
+        "//aepgen/internal/gen",
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

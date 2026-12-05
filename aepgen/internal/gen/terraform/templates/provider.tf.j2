@@ -1,0 +1,13 @@
+terraform {
+  required_providers {
+    {{ ProviderName }} = {
+      source = {{ RegistryAddress | quote }}
+    }
+  }
+}
+
+provider {{ ProviderName | quote }} {
+{% if ServerURL %}
+  endpoint = {{ ServerURL | quote }}
+{% endif %}
+}

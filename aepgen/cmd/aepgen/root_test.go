@@ -142,3 +142,52 @@ func TestCLIGenerateGoSDK(t *testing.T) {
 		assert.NoError(t, err, "expected generated file %s to exist", rel)
 	}
 }
+
+func TestCLIGenerateTerraformProvider(t *testing.T) {
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "bookstore.yaml")
+	require.NoError(t, os.WriteFile(specPath, []byte(testSpecYAML), 0o644))
+
+	outDir := filepath.Join(dir, "terraform-provider-bookstore")
+	var buf bytes.Buffer
+	cmd := NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{
+		"generate",
+		"--lang", "terraform",
+		"--provider", "bookstore",
+		"--module", "example.com/terraform-provider-bookstore",
+		"--registry-address", "registry.terraform.io/aep-dev/bookstore",
+		"-o", outDir,
+		specPath,
+	})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "Generated terraform target")
+
+	for _, rel := range []string{
+		"main.go",
+		"go.mod",
+		"terraform-registry-manifest.json",
+		".goreleaser.yml",
+		"GNUmakefile",
+		"README.md",
+		"SKILL.md",
+		"docs/index.md",
+		"docs/resources/publisher.md",
+		"docs/data-sources/publisher.md",
+		"docs/data-sources/publishers.md",
+		"examples/provider/provider.tf",
+		"examples/resources/bookstore_publisher/resource.tf",
+		"examples/resources/bookstore_publisher/import.sh",
+		"internal/sdk/client.go",
+		"internal/provider/provider.go",
+		"internal/provider/helpers.go",
+		"internal/provider/resource_publisher.go",
+		"internal/provider/data_source_publisher.go",
+		"internal/provider/data_source_publishers.go",
+		manifest.FileName,
+	} {
+		_, err := os.Stat(filepath.Join(outDir, rel))
+		assert.NoError(t, err, "expected generated file %s to exist", rel)
+	}
+}
