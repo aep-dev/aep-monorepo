@@ -6,7 +6,6 @@ package golang
 
 import (
 	"fmt"
-	"go/format"
 	"path"
 	"strings"
 
@@ -91,49 +90,58 @@ func GeneratePackage(spec *model.Spec, pkgOpts PackageOptions) ([]manifest.File,
 	}
 
 	var files []manifest.File
-	addGo := func(relPath, src string) error {
-		formatted, err := format.Source([]byte(src))
+	addText := func(relPath, tmplName string, data any) error {
+		b, err := tmpl.RenderText(tmplName, data)
 		if err != nil {
-			return fmt.Errorf("formatting generated %s: %w\n--- source ---\n%s", relPath, err, src)
+			return fmt.Errorf("rendering %s: %w", relPath, err)
 		}
-		files = append(files, manifest.File{
-			Path:    joinRel(relPath),
-			Content: formatted,
-		})
+		files = append(files, manifest.File{Path: joinRel(relPath), Content: b})
+		return nil
+	}
+	addGo := func(relPath, tmplName string, data any) error {
+		b, err := tmpl.RenderGo(tmplName, data)
+		if err != nil {
+			return fmt.Errorf("rendering %s: %w", relPath, err)
+		}
+		files = append(files, manifest.File{Path: joinRel(relPath), Content: b})
 		return nil
 	}
 
 	if pkgOpts.EmitGoMod {
-		goMod := fmt.Sprintf("module %s\n\ngo 1.24\n", pkgOpts.ModulePath)
-		files = append(files, manifest.File{
-			Path:    joinRel("go.mod"),
-			Content: []byte(goMod),
-		})
+		if err := addText("go.mod", "go.mod.j2", goModView{ModulePath: pkgOpts.ModulePath}); err != nil {
+			return nil, err
+		}
 	}
 
-	if err := addGo("internal/runtime/runtime.go", renderRuntimeGo()); err != nil {
+	if err := addGo("internal/runtime/runtime.go", "runtime.go.j2", struct{}{}); err != nil {
 		return nil, err
 	}
-	if err := addGo("opt.go", renderOptGo(pkgOpts.PackageName)); err != nil {
+	if err := addGo("opt.go", "opt.go.j2", pkgOnlyView{PackageName: pkgOpts.PackageName}); err != nil {
 		return nil, err
 	}
-	if err := addGo("errors.go", renderErrorsGo(pkgOpts.PackageName, pkgOpts.RuntimeImportPath)); err != nil {
+	if err := addGo("errors.go", "errors.go.j2", pkgRuntimeView{
+		PackageName:   pkgOpts.PackageName,
+		RuntimeImport: pkgOpts.RuntimeImportPath,
+	}); err != nil {
 		return nil, err
 	}
-	if err := addGo("options.go", renderOptionsGo(pkgOpts.PackageName, pkgOpts.RuntimeImportPath, spec)); err != nil {
+	if err := addGo("options.go", "options.go.j2", buildOptionsView(pkgOpts.PackageName, pkgOpts.RuntimeImportPath, spec)); err != nil {
 		return nil, err
 	}
 	if spec.HasOperationsResource {
-		if err := addGo("operation.go", renderOperationGo(pkgOpts.PackageName, pkgOpts.RuntimeImportPath)); err != nil {
+		if err := addGo("operation.go", "operation.go.j2", pkgRuntimeView{
+			PackageName:   pkgOpts.PackageName,
+			RuntimeImport: pkgOpts.RuntimeImportPath,
+		}); err != nil {
 			return nil, err
 		}
 	}
-	if typesSrc := renderTypesGo(pkgOpts.PackageName, spec); typesSrc != "" {
-		if err := addGo("types.go", typesSrc); err != nil {
+	if tv, ok := buildTypesView(pkgOpts.PackageName, spec); ok {
+		if err := addGo("types.go", "types.go.j2", tv); err != nil {
 			return nil, err
 		}
 	}
-	if err := addGo("client.go", renderClientGo(pkgOpts.PackageName, pkgOpts.RuntimeImportPath, spec)); err != nil {
+	if err := addGo("client.go", "client.go.j2", buildClientView(pkgOpts.PackageName, pkgOpts.RuntimeImportPath, spec)); err != nil {
 		return nil, err
 	}
 
@@ -141,27 +149,22 @@ func GeneratePackage(spec *model.Spec, pkgOpts PackageOptions) ([]manifest.File,
 		if r.IsOperation {
 			continue
 		}
-		fileName := r.SnakeSingular + ".go"
-		src, err := renderResourceGo(pkgOpts.PackageName, pkgOpts.RuntimeImportPath, r)
+		rv, err := buildResourceView(pkgOpts.PackageName, pkgOpts.RuntimeImportPath, r)
 		if err != nil {
 			return nil, fmt.Errorf("rendering resource %q: %w", r.Singular, err)
 		}
-		if err := addGo(fileName, src); err != nil {
+		if err := addGo(r.SnakeSingular+".go", "resource.go.j2", rv); err != nil {
 			return nil, err
 		}
 	}
 
 	if pkgOpts.EmitDocs {
-		files = append(files,
-			manifest.File{
-				Path:    joinRel("README.md"),
-				Content: []byte(renderReadmeMD(pkgOpts.ModulePath, pkgOpts.PackageName, spec)),
-			},
-			manifest.File{
-				Path:    joinRel("SKILL.md"),
-				Content: []byte(renderSkillMD(pkgOpts.ModulePath, pkgOpts.PackageName, spec)),
-			},
-		)
+		if err := addText("README.md", "README.md.j2", buildReadmeView(pkgOpts.ModulePath, pkgOpts.PackageName, spec)); err != nil {
+			return nil, err
+		}
+		if err := addText("SKILL.md", "SKILL.md.j2", buildSkillView(pkgOpts.ModulePath, pkgOpts.PackageName, spec)); err != nil {
+			return nil, err
+		}
 	}
 
 	return files, nil
