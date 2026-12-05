@@ -1,0 +1,5 @@
+resource {{ quote .FullName }} "example" {
+{{- range .Attrs }}
+  {{ .Name }} = {{ .Value }}
+{{- end }}
+}

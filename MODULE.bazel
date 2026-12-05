@@ -15,13 +15,25 @@ go_sdk.download(version = "1.25.5")
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.from_file(go_mod = "//:go.mod")
 go_deps.gazelle_override(
-    path = "github.com/bufbuild/protocompile",
     directives = [
         "gazelle:resolve go google.golang.org/protobuf/types/pluginpb @org_golang_google_protobuf//types/pluginpb",
         "gazelle:resolve go google.golang.org/protobuf/types/descriptorpb @org_golang_google_protobuf//types/descriptorpb",
         "gazelle:resolve go google.golang.org/protobuf/reflect/protoreflect @org_golang_google_protobuf//reflect/protoreflect",
         "gazelle:resolve go google.golang.org/protobuf/proto @org_golang_google_protobuf//proto",
     ],
+    path = "github.com/bufbuild/protocompile",
+)
+go_deps.gazelle_override(
+    directives = [
+        "gazelle:proto disable_global",
+    ],
+    path = "github.com/hashicorp/terraform-plugin-go",
+)
+go_deps.gazelle_override(
+    directives = [
+        "gazelle:proto disable_global",
+    ],
+    path = "github.com/hashicorp/go-plugin",
 )
 use_repo(
     go_deps,
@@ -44,12 +56,23 @@ use_repo(
     "com_github_charmbracelet_x_term",
     "com_github_clipperhouse_uax29_v2",
     "com_github_davecgh_go_spew",
+    "com_github_fatih_color",
     "com_github_gertd_go_pluralize",
     "com_github_ghodss_yaml",
     "com_github_golang_protobuf",
     "com_github_google_cel_go",
     "com_github_google_go_cmp",
     "com_github_grpc_ecosystem_grpc_gateway_v2",
+    "com_github_hashicorp_go_hclog",
+    "com_github_hashicorp_go_plugin",
+    "com_github_hashicorp_go_uuid",
+    "com_github_hashicorp_terraform_plugin_framework",
+    "com_github_hashicorp_terraform_plugin_framework_jsontypes",
+    "com_github_hashicorp_terraform_plugin_go",
+    "com_github_hashicorp_terraform_plugin_log",
+    "com_github_hashicorp_terraform_registry_address",
+    "com_github_hashicorp_terraform_svchost",
+    "com_github_hashicorp_yamux",
     "com_github_inconshreveable_mousetrap",
     "com_github_jarcoal_httpmock",
     "com_github_jhump_protoreflect",
@@ -57,13 +80,16 @@ use_repo(
     "com_github_kr_text",
     "com_github_lithammer_dedent",
     "com_github_lucasb_eyer_go_colorful",
+    "com_github_mattn_go_colorable",
     "com_github_mattn_go_isatty",
     "com_github_mattn_go_runewidth",
     "com_github_mattn_go_sqlite3",
+    "com_github_mitchellh_go_testing_interface",
     "com_github_muesli_termenv",
     "com_github_ncruces_go_sqlite3",
     "com_github_ncruces_go_sqlite3_wasm_v2",
     "com_github_ncruces_julianday",
+    "com_github_oklog_run",
     "com_github_olekukonko_tablewriter",
     "com_github_pmezard_go_difflib",
     "com_github_rivo_uniseg",
@@ -73,6 +99,8 @@ use_repo(
     "com_github_spf13_pflag",
     "com_github_stoewer_go_strcase",
     "com_github_stretchr_testify",
+    "com_github_vmihailenco_msgpack_v5",
+    "com_github_vmihailenco_tagparser_v2",
     "com_github_xo_terminfo",
     "com_google_cloud_go_longrunning",
     "com_pluginrpc_pluginrpc",

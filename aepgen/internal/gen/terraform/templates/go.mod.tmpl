@@ -1,0 +1,14 @@
+module {{ .ModulePath }}
+
+go 1.24
+
+require (
+{{- if .GoSDKModule }}
+	{{ .GoSDKModule }} v0.0.0
+{{- end }}
+	github.com/hashicorp/terraform-plugin-framework {{ .FrameworkVersion }}
+	github.com/hashicorp/terraform-plugin-framework-jsontypes {{ .JSONTypesVersion }}
+	github.com/hashicorp/terraform-plugin-framework-timeouts {{ .TimeoutsVersion }}
+	github.com/hashicorp/terraform-plugin-framework-validators {{ .ValidatorsVersion }}
+	github.com/hashicorp/terraform-plugin-go {{ .PluginGoVersion }}
+)

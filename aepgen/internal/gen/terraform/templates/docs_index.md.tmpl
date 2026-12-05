@@ -1,0 +1,25 @@
+---
+page_title: "{{ .ProviderName }} Provider"
+description: |-
+  {{ .Description }}
+---
+
+# {{ .ProviderName }} Provider
+
+{{ .Description }}
+
+## Example Usage
+
+```hcl
+{{ .ProviderExample }}```
+
+## Schema
+
+### Optional
+
+- `endpoint` (String) API endpoint URL. Defaults to `{{ .ServerURL }}` or `{{ .EnvPrefix }}_ENDPOINT`.
+- `headers` (Map of String, Sensitive) Custom HTTP headers sent on every API request.
+- `request_timeout` (String) HTTP request timeout as a Go duration (for example `30s`). Can also be set via `{{ .EnvPrefix }}_REQUEST_TIMEOUT`.
+{{- range .AuthAttrs }}
+- {{ . }}
+{{- end }}
