@@ -37,3 +37,14 @@ go_test(
         "@com_github_stretchr_testify//require",
     ],
 )
+
+# Runs aepgen package init() at `bazel build` time so every generator's
+# render.MustNew(...) static template AST type-checker fails the build
+# immediately on invalid template fields, types, or bindings.
+genrule(
+    name = "verify_templates",
+    outs = ["templates_verified.stamp"],
+    cmd = "$(location :aepgen) --help > /dev/null && touch $@",
+    tools = [":aepgen"],
+)
+
