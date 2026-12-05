@@ -6,5 +6,6 @@ use (
 	./aepbase
 	./aepc
 	./aepcli
+	./aepgen
 	./api-linter
 )

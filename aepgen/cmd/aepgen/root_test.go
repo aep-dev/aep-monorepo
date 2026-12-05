@@ -1,0 +1,108 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/aep-dev/aep-monorepo/aepgen/internal/gen"
+	"github.com/aep-dev/aep-monorepo/aepgen/internal/manifest"
+	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const testSpecYAML = `
+name: "bookstore.example.com"
+server_url: "http://localhost:8081"
+resources:
+  publisher:
+    singular: "publisher"
+    plural: "publishers"
+    schema:
+      type: object
+      properties:
+        description:
+          type: string
+    methods:
+      create:
+        supports_user_settable_create: true
+      get: {}
+      list:
+        supports_filter: true
+      delete: {}
+`
+
+type stubGenerator struct{}
+
+func (stubGenerator) Name() string { return "stub" }
+
+func (stubGenerator) Generate(spec *model.Spec, opts gen.Options) ([]manifest.File, error) {
+	return []manifest.File{
+		{Path: "hello.txt", Content: []byte("api=" + spec.Name + "\n")},
+	}, nil
+}
+
+func TestCLIInspectAndIR(t *testing.T) {
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "bookstore.yaml")
+	require.NoError(t, os.WriteFile(specPath, []byte(testSpecYAML), 0o644))
+
+	// inspect text output
+	var buf bytes.Buffer
+	cmd := NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"inspect", specPath})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "bookstore.example.com")
+	assert.Contains(t, buf.String(), "publisher")
+	assert.Contains(t, buf.String(), "publishers/{publisher_id}")
+
+	// ir JSON output
+	buf.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"ir", specPath})
+	require.NoError(t, cmd.Execute())
+	var parsed model.Spec
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &parsed))
+	assert.Equal(t, "bookstore.example.com", parsed.Name)
+	require.Len(t, parsed.Resources, 1)
+	assert.Equal(t, "publisher", parsed.Resources[0].Singular)
+}
+
+func TestCLIGenerateWithStubTargetAndConfig(t *testing.T) {
+	gen.Register(stubGenerator{})
+
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "bookstore.yaml")
+	require.NoError(t, os.WriteFile(specPath, []byte(testSpecYAML), 0o644))
+
+	outDir := filepath.Join(dir, "out")
+	var buf bytes.Buffer
+	cmd := NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"generate", "--lang", "stub", "-o", outDir, specPath})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "1 created")
+
+	data, err := os.ReadFile(filepath.Join(outDir, "hello.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "api=bookstore.example.com\n", string(data))
+
+	// Config-driven generation.
+	cfgPath := filepath.Join(dir, "aepgen.yaml")
+	cfgYAML := "spec: ./bookstore.yaml\ntargets:\n  - lang: stub\n    out: ./cfg-out\n"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o644))
+
+	buf.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"generate", "-c", cfgPath})
+	require.NoError(t, cmd.Execute())
+	data, err = os.ReadFile(filepath.Join(dir, "cfg-out", "hello.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "api=bookstore.example.com\n", string(data))
+}
