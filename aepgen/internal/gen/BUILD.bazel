@@ -1,0 +1,12 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "gen",
+    srcs = ["registry.go"],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = [
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+    ],
+)
