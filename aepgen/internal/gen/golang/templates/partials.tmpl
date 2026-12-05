@@ -1,0 +1,105 @@
+{{- define "transportCall" -}}
+{{- if .IsLongRunning }}
+	var op Operation[{{ .RespInner }}, any]
+	err := s.transport.Do(ctx, runtime.Request{
+		Method:      {{ .HTTPMethodExpr }},
+		Path:        {{ .PathExpr }},
+{{- if .QueryExpr }}
+		Query:       {{ .QueryExpr }},
+{{- end }}
+		Headers:     {{ .HeadersExpr }},
+{{- if .ContentType }}
+		ContentType: {{ quote .ContentType }},
+{{- end }}
+{{- if .BodyExpr }}
+		Body:        {{ .BodyExpr }},
+{{- end }}
+{{- if .IdempotentExpr }}
+		Idempotent:  {{ .IdempotentExpr }},
+{{- end }}
+		MaxRetries:  cfg.maxRetries,
+		RawResponse: cfg.rawResponse,
+	}, &op)
+	if err != nil {
+		return nil, err
+	}
+	op.transport = s.transport
+	return &op, nil
+{{- else if .RespInner }}
+	var out {{ .RespInner }}
+	err := s.transport.Do(ctx, runtime.Request{
+		Method:      {{ .HTTPMethodExpr }},
+		Path:        {{ .PathExpr }},
+{{- if .QueryExpr }}
+		Query:       {{ .QueryExpr }},
+{{- end }}
+		Headers:     {{ .HeadersExpr }},
+{{- if .ContentType }}
+		ContentType: {{ quote .ContentType }},
+{{- end }}
+{{- if .BodyExpr }}
+		Body:        {{ .BodyExpr }},
+{{- end }}
+{{- if .IdempotentExpr }}
+		Idempotent:  {{ .IdempotentExpr }},
+{{- end }}
+		MaxRetries:  cfg.maxRetries,
+		RawResponse: cfg.rawResponse,
+	}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+{{- else }}
+	return s.transport.Do(ctx, runtime.Request{
+		Method:      {{ .HTTPMethodExpr }},
+		Path:        {{ .PathExpr }},
+{{- if .QueryExpr }}
+		Query:       {{ .QueryExpr }},
+{{- end }}
+		Headers:     {{ .HeadersExpr }},
+{{- if .ContentType }}
+		ContentType: {{ quote .ContentType }},
+{{- end }}
+{{- if .BodyExpr }}
+		Body:        {{ .BodyExpr }},
+{{- end }}
+{{- if .IdempotentExpr }}
+		Idempotent:  {{ .IdempotentExpr }},
+{{- end }}
+		MaxRetries:  cfg.maxRetries,
+		RawResponse: cfg.rawResponse,
+	}, nil)
+{{- end }}
+{{- end -}}
+{{- define "createPrep" -}}
+	cfg := buildRequestConfig(opts)
+	q := make(url.Values)
+	if cfg.createID != "" {
+		q.Set("id", cfg.createID)
+	}
+{{- if .SupportsRequestID }}
+	reqID := cfg.requestID
+	if reqID == "" {
+		reqID = runtime.NewUUID()
+	}
+	q.Set("request_id", reqID)
+{{- else }}
+	if cfg.requestID != "" {
+		q.Set("request_id", cfg.requestID)
+	}
+{{- end }}
+	var body any = in
+	if in == nil {
+		body = struct{}{}
+	}
+{{- end -}}
+{{- define "ifMatchPrep" -}}
+	hdr := cfg.headers
+	if cfg.ifMatch != "" {
+		if hdr == nil {
+			hdr = make(http.Header)
+		}
+		hdr.Set("If-Match", cfg.ifMatch)
+	}
+{{- end -}}
