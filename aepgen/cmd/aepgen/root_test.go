@@ -106,3 +106,39 @@ func TestCLIGenerateWithStubTargetAndConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "api=bookstore.example.com\n", string(data))
 }
+
+func TestCLIGenerateGoSDK(t *testing.T) {
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "bookstore.yaml")
+	require.NoError(t, os.WriteFile(specPath, []byte(testSpecYAML), 0o644))
+
+	outDir := filepath.Join(dir, "sdk-go")
+	var buf bytes.Buffer
+	cmd := NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{
+		"generate",
+		"--lang", "go",
+		"--module", "example.com/bookstore",
+		"-o", outDir,
+		specPath,
+	})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "Generated go target")
+
+	for _, rel := range []string{
+		"go.mod",
+		"client.go",
+		"opt.go",
+		"errors.go",
+		"options.go",
+		"publisher.go",
+		"internal/runtime/runtime.go",
+		"README.md",
+		"SKILL.md",
+		manifest.FileName,
+	} {
+		_, err := os.Stat(filepath.Join(outDir, rel))
+		assert.NoError(t, err, "expected generated file %s to exist", rel)
+	}
+}
