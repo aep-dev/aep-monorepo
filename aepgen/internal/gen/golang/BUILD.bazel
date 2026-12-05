@@ -1,0 +1,42 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "golang",
+    srcs = [
+        "generator.go",
+        "render_docs.go",
+        "render_resource.go",
+        "render_types.go",
+        "runtime_src.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/golang",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = [
+        "//aepgen/internal/gen",
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+    ],
+)
+
+go_test(
+    name = "golang_test",
+    srcs = [
+        "e2e_test.go",
+        "generator_test.go",
+    ],
+    data = ["@rules_go//go"],  # keep
+    embed = [":golang"],
+    env = {"GO_BINARY": "$(rootpath @rules_go//go:go)"},  # keep
+    deps = [
+        "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/openapi",
+        "//aepbase/pkg/aepbase",
+        "//aepbase/pkg/aepbasetest",
+        "//aepgen/internal/gen",
+        "//aepgen/internal/loader",
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)
