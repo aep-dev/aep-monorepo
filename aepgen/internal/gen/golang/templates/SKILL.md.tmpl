@@ -1,0 +1,33 @@
+---
+name: {{ .KebabPkg }}-go-sdk
+description: Use the generated Go client library ({{ .ModulePath }}) for the {{ .SpecName }} AEP API.
+---
+
+# {{ .SpecName }} Go SDK Skill
+
+Import path: `{{ .ModulePath }}` (package `{{ .PackageName }}`, Go 1.24+, zero external dependencies).
+
+## Client Initialization
+
+```go
+client := {{ .PackageName }}.NewClient(
+    {{ .PackageName }}.WithBaseURL({{ quote .ServerURL }}),
+    // Optional: {{ .PackageName }}.WithBearerToken(token), {{ .PackageName }}.WithHeader("X-Custom", "val"), {{ .PackageName }}.WithMaxRetries(3)
+)
+```
+
+## Core Patterns
+
+- **Create with user-settable ID (AEP-133):** Pass `{{ .PackageName }}.WithCreateID("my-id")`.
+- **Optional fields on Create:** Use `{{ .PackageName }}.Ptr(value)` for pointer fields.
+- **Partial update / Merge Patch (AEP-134):** Populate `Update<Resource>Input` with `{{ .PackageName }}.Set(val)` to update, `{{ .PackageName }}.Null[T]()` to clear, or omit to leave unchanged.
+- **Auto-pagination (AEP-158):** `for item, err := range client.<Plural>.List(...)` (or `.ListPages(...)` for page tokens and unreachable resources).
+- **ETags (AEP-154):** Pass `{{ .PackageName }}.WithIfMatch(resource.ETag)` on `Update`, `Apply`, or `Delete`.
+- **Long-running operations (AEP-151):** Call `result, err := op.Wait(ctx)`.
+- **Raw HTTP response:** `var raw *http.Response; ..., err := client.<Plural>.Get(ctx, path, {{ .PackageName }}.WithRawResponse(&raw))`.
+- **Errors (AEP-193):** Use `{{ .PackageName }}.IsNotFound(err)`, `{{ .PackageName }}.IsPreconditionFailed(err)`, or `errors.As(err, &pe)` with `*ProblemError`.
+
+## Available Resource Services
+{{ range .Services }}
+- `client.{{ .PascalPlural }}` (`{{ .Singular }}`): pattern `{{ .Pattern }}`
+{{- end }}
