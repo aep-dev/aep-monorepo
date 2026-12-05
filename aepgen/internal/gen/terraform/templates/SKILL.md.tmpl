@@ -1,0 +1,20 @@
+---
+name: terraform-provider-{{ .ProviderName }}
+description: Author and troubleshoot Terraform HCL configurations using the {{ .ProviderName }} AEP provider.
+---
+
+# Terraform Provider {{ .ProviderName }} Guide
+
+- **Registry address:** `{{ .RegistryAddress }}`
+- **Default endpoint:** `{{ .ServerURL }}` (override with `endpoint` or `{{ .EnvPrefix }}_ENDPOINT`)
+- **Import key:** All resources import by their canonical AEP `path` attribute (`terraform import <type>.<name> <path>`).
+
+## Resources
+{{ range .ResourceEntries }}
+- `{{ .FullName }}` (pattern: `{{ .Pattern }}`)
+{{- end }}
+
+## Data Sources
+{{ range .DataSourceEntries }}
+- {{ . }}
+{{- end }}

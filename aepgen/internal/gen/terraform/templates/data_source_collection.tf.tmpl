@@ -1,0 +1,5 @@
+data {{ quote .FullName }} "all" {
+{{- range .Attrs }}
+  {{ .Name }} = {{ .Value }}
+{{- end }}
+}

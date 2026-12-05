@@ -12,6 +12,7 @@ go_library(
         "//aepgen/internal/config",
         "//aepgen/internal/gen",
         "//aepgen/internal/gen/golang",
+        "//aepgen/internal/gen/terraform",
         "//aepgen/internal/loader",
         "//aepgen/internal/manifest",
         "//aepgen/internal/model",
@@ -47,4 +48,3 @@ genrule(
     cmd = "$(location :aepgen) --help > /dev/null && touch $@",
     tools = [":aepgen"],
 )
-

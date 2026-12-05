@@ -1,0 +1,63 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "terraform",
+    srcs = [
+        "generator.go",
+        "render_datasource.go",
+        "render_docs.go",
+        "render_models.go",
+        "render_provider.go",
+        "render_resource.go",
+        "schema_types.go",
+        "templates.go",
+    ],
+    embedsrcs = [
+        "templates/GNUmakefile.tmpl",
+        "templates/README.md.tmpl",
+        "templates/SKILL.md.tmpl",
+        "templates/data_source_collection.go.tmpl",
+        "templates/data_source_collection.tf.tmpl",
+        "templates/data_source_singular.go.tmpl",
+        "templates/data_source_singular.tf.tmpl",
+        "templates/docs_datasource_collection.md.tmpl",
+        "templates/docs_datasource_singular.md.tmpl",
+        "templates/docs_index.md.tmpl",
+        "templates/docs_resource.md.tmpl",
+        "templates/go.mod.tmpl",
+        "templates/goreleaser.yml.tmpl",
+        "templates/helpers.go.tmpl",
+        "templates/import.sh.tmpl",
+        "templates/main.go.tmpl",
+        "templates/models_nested.go.tmpl",
+        "templates/partials.tmpl",
+        "templates/provider.go.tmpl",
+        "templates/provider.tf.tmpl",
+        "templates/provider_test.go.tmpl",
+        "templates/resource.go.tmpl",
+        "templates/resource.tf.tmpl",
+        "templates/terraform-registry-manifest.json.tmpl",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/terraform",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = [
+        "//aepgen/internal/gen",
+        "//aepgen/internal/gen/golang",
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+        "//aepgen/internal/render",
+    ],
+)
+
+go_test(
+    name = "terraform_test",
+    srcs = ["generator_test.go"],
+    deps = [
+        ":terraform",
+        "//aepgen/internal/gen",
+        "//aepgen/internal/manifest",
+        "//aepgen/internal/model",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

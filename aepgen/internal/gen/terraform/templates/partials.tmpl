@@ -1,0 +1,62 @@
+{{- define "schemaAttr" -}}
+{{ quote .Name }}: schema.{{ .SchemaType }}{
+	MarkdownDescription: {{ quote .Description }},
+{{- range .Properties }}
+	{{ . }},
+{{- end }}
+{{- if .PlanModifiersExpr }}
+	PlanModifiers: {{ .PlanModifiersExpr }},
+{{- end }}
+{{- if .ValidatorsExpr }}
+	Validators: {{ .ValidatorsExpr }},
+{{- end }}
+{{- if .SingleNestedAttrs }}
+	Attributes: map[string]schema.Attribute{
+{{- range .SingleNestedAttrs }}
+		{{ template "schemaAttr" . }}
+{{- end }}
+	},
+{{- end }}
+{{- if .NestedObjectAttrs }}
+	NestedObject: schema.NestedAttributeObject{
+		Attributes: map[string]schema.Attribute{
+{{- range .NestedObjectAttrs }}
+			{{ template "schemaAttr" . }}
+{{- end }}
+		},
+	},
+{{- end }}
+},
+{{- end -}}
+{{- define "pathHydration" -}}
+{{- if .IsMultiPattern }}
+{{- if .CollectionSegment }}
+	if p := extractParentFromPath({{ .TargetVar }}.Path.ValueString(), {{ quote .CollectionSegment }}); p != "" {
+		{{ .TargetVar }}.Parent = types.StringValue(p)
+	}
+{{- end }}
+	if idVal := extractIDFromPath({{ .TargetVar }}.Path.ValueString()); idVal != "" {
+		{{ .TargetVar }}.ID = types.StringValue(idVal)
+	}
+{{- else }}
+{{- if .Segments }}
+	if params, ok := parsePatternParams({{ .TargetVar }}.Path.ValueString(), []string{ {{- range $i, $s := .Segments }}{{ if $i }}, {{ end }}{{ quote $s }}{{ end -}} }); ok {
+{{- range .ParentParams }}
+		if v, found := params[{{ quote .SnakeName }}]; found {
+			{{ $.TargetVar }}.{{ .TFFieldName }} = types.StringValue(v)
+		}
+{{- end }}
+{{- if .IDParamSnake }}
+		if v, found := params[{{ quote .IDParamSnake }}]; found {
+			{{ $.TargetVar }}.ID = types.StringValue(v)
+		}
+{{- end }}
+	}
+{{- end }}
+	if {{ .TargetVar }}.ID.IsNull() || {{ .TargetVar }}.ID.IsUnknown() || {{ .TargetVar }}.ID.ValueString() == "" {
+		if idVal := extractIDFromPath({{ .TargetVar }}.Path.ValueString()); idVal != "" {
+			{{ .TargetVar }}.ID = types.StringValue(idVal)
+		}
+	}
+{{- end }}
+{{- end -}}
