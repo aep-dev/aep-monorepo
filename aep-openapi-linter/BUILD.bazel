@@ -1,0 +1,37 @@
+sh_test(
+    name = "linter_test",
+    srcs = ["test.sh"],
+    data = glob([
+        "aep/**/*",
+        "examples/**/*",
+        "functions/**/*",
+        "test/**/*",
+        "*.json",
+        "*.js",
+        "*.yaml",
+        "*.yml",
+        ".eslint*",
+        ".gitignore",
+        ".prettier*",
+    ]),
+    tags = [
+        "local",
+        "no-sandbox",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "srcs",
+    srcs = glob([
+        "aep/**/*",
+        "examples/**/*",
+        "functions/**/*",
+        "test/**/*",
+        "*.json",
+        "*.js",
+        "*.yaml",
+        "*.yml",
+    ]),
+    visibility = ["//visibility:public"],
+)
