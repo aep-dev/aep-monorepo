@@ -22,7 +22,9 @@
   "author": "Mike Kistler",
   "license": "MIT",
   "repository": {
-    "url": "https://github.com/aep-dev/aep-openapi-linter"
+    "type": "git",
+    "url": "https://github.com/aep-dev/aep-monorepo",
+    "directory": "aep-openapi-linter"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",

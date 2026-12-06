@@ -144,11 +144,10 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install Spectral and AEP linter
-        working-directory: ${{ runner.temp }}
+      - name: Install Spectral and AEP linter dependencies
         run: |
           npm install -g @stoplight/spectral-cli
-          npm install @aep_dev/aep-openapi-linter
+          npm --prefix aep-openapi-linter ci
 
       - name: Build aepbase
         run: |
@@ -204,4 +203,4 @@ jobs:
           kill $SERVER_PID
 
       - name: Lint OpenAPI spec
-        run: spectral lint "$RUNNER_TEMP/openapi.json" --ruleset "$RUNNER_TEMP/node_modules/@aep_dev/aep-openapi-linter/spectral.yaml"
+        run: spectral lint "$RUNNER_TEMP/openapi.json" --ruleset aep-openapi-linter/spectral.yaml
