@@ -110,16 +110,28 @@ export class Client {
     return this.makeRequest(ctx, "PATCH", url, body);
   }
 
+  async apply(
+    ctx: unknown,
+    serverUrl: string,
+    path: string,
+    body: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const url = `${serverUrl}/${path.replace(/^\//, "")}`;
+    return this.makeRequest(ctx, "PUT", url, body);
+  }
+
   private async makeRequest(
     ctx: unknown,
     method: string,
     url: string,
     body?: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    if (body) {
-      Object.keys(body).forEach((key) => {
-        if (body[key] === null) {
-          delete body[key];
+    let payload = body;
+    if (body && method !== "PATCH") {
+      payload = { ...body };
+      Object.keys(payload).forEach((key) => {
+        if (payload![key] === null) {
+          delete payload![key];
         }
       });
     }
@@ -127,7 +139,7 @@ export class Client {
       method,
       url,
       headers: this.headers,
-      data: body,
+      data: payload,
     };
 
     this.requestLoggingFunction(ctx, config);

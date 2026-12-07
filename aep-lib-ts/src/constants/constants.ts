@@ -26,4 +26,8 @@ export const FIELD_UNREACHABLE_NAME = "unreachable";
 export const FIELD_UNREACHABLE_NUMBER = 10019;
 export const FIELD_RESULTS_NAME = "results";
 export const FIELD_RESULTS_NUMBER = 10016;
+export const FIELD_ORDER_BY_NAME = "order_by";
+export const FIELD_REQUEST_ID_NAME = "request_id";
+export const FIELD_ETAG_NAME = "etag";
+export const HEADER_IF_MATCH_NAME = "If-Match";
 // next number: 10023

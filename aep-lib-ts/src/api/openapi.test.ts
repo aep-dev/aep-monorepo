@@ -552,4 +552,102 @@ describe("convertToOpenAPI", () => {
       ]);
     });
   });
+
+  describe("Apply, LROs, safety parameters, and collection custom methods", () => {
+    it("should emit PUT apply, LRO annotations, If-Match, request_id, order_by, and collection custom methods", () => {
+      const job: Resource = {
+        singular: "job",
+        plural: "jobs",
+        parents: [],
+        children: [],
+        patternElems: ["jobs", "{job_id}"],
+        schema: {
+          type: "object",
+          properties: {
+            etag: { type: "string" },
+            title: { type: "string" },
+          },
+        },
+        listMethod: {
+          hasUnreachableResources: false,
+          supportsFilter: true,
+          supportsSkip: false,
+          supportsOrderBy: true,
+        },
+        createMethod: {
+          supportsUserSettableCreate: false,
+          supportsRequestID: true,
+          isLongRunning: true,
+        },
+        applyMethod: {
+          isLongRunning: true,
+          supportsIfMatch: true,
+        },
+        updateMethod: {
+          isLongRunning: false,
+          supportsIfMatch: true,
+        },
+        deleteMethod: {
+          isLongRunning: true,
+          supportsForce: true,
+          supportsIfMatch: true,
+        },
+        customMethods: [
+          {
+            name: "batchGet",
+            method: "GET",
+            request: null,
+            response: { type: "object" },
+            isCollectionMethod: true,
+          },
+          {
+            name: "run",
+            method: "POST",
+            request: { type: "object" },
+            response: { type: "object" },
+            isLongRunning: true,
+          },
+        ],
+      };
+
+      const oas = convertToOpenAPI({
+        name: "jobs-api",
+        serverURL: "https://jobs.example.com",
+        contact: null,
+        schemas: {},
+        resources: { job },
+      });
+
+      const listParams = oas.paths["/jobs"].get?.parameters || [];
+      expect(listParams.some((p) => p.name === "order_by")).toBe(true);
+
+      const createOp = oas.paths["/jobs"].post!;
+      expect(createOp.parameters?.some((p) => p.name === "request_id")).toBe(
+        true,
+      );
+      expect(createOp["x-aep-long-running-operation"]).toBeDefined();
+
+      const applyOp = oas.paths["/jobs/{job_id}"].put!;
+      expect(applyOp.operationId).toBe("ApplyJob");
+      expect(applyOp["x-aep-long-running-operation"]).toBeDefined();
+      expect(applyOp.parameters?.some((p) => p.name === "If-Match")).toBe(true);
+
+      const updateOp = oas.paths["/jobs/{job_id}"].patch!;
+      expect(updateOp.parameters?.some((p) => p.name === "If-Match")).toBe(
+        true,
+      );
+
+      const deleteOp = oas.paths["/jobs/{job_id}"].delete!;
+      expect(deleteOp["x-aep-long-running-operation"]).toBeDefined();
+      expect(deleteOp.parameters?.some((p) => p.name === "force")).toBe(true);
+      expect(deleteOp.parameters?.some((p) => p.name === "If-Match")).toBe(
+        true,
+      );
+
+      expect(oas.paths["/jobs:batchGet"].get).toBeDefined();
+      expect(
+        oas.paths["/jobs/{job_id}:run"].post?.["x-aep-long-running-operation"],
+      ).toBeDefined();
+    });
+  });
 });

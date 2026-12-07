@@ -142,6 +142,48 @@ describe("Client", () => {
         client.update({}, baseUrl, "/publishers/my-pub/books/1", body),
       ).resolves.not.toThrow();
     });
+
+    it("should preserve null fields in PATCH for RFC 7396 merge-patch", async () => {
+      const body = {
+        description: null,
+        price: "2",
+      };
+
+      nock(baseUrl)
+        .patch("/publishers/my-pub/books/1", {
+          description: null,
+          price: "2",
+        })
+        .reply(200, { path: "/publishers/my-pub/books/1", price: "2" });
+
+      const result = await client.update(
+        {},
+        baseUrl,
+        "/publishers/my-pub/books/1",
+        body,
+      );
+      expect(result.price).toBe("2");
+    });
+  });
+
+  describe("apply", () => {
+    it("should apply a resource with PUT", async () => {
+      const body = {
+        price: "3",
+      };
+
+      nock(baseUrl)
+        .put("/publishers/my-pub/books/1", { price: "3" })
+        .reply(200, { path: "/publishers/my-pub/books/1", price: "3" });
+
+      const result = await client.apply(
+        {},
+        baseUrl,
+        "/publishers/my-pub/books/1",
+        body,
+      );
+      expect(result.price).toBe("3");
+    });
   });
 
   describe("list", () => {
