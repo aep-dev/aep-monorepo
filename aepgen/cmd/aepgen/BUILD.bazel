@@ -47,4 +47,3 @@ genrule(
     cmd = "$(location :aepgen) --help > /dev/null && touch $@",
     tools = [":aepgen"],
 )
-

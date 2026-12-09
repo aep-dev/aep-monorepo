@@ -5,62 +5,81 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"text/template/parse"
+
+	controlStructures "github.com/nikolalohinski/gonja/v2/builtins/control_structures"
+	"github.com/nikolalohinski/gonja/v2/nodes"
 )
 
 var (
-	anyType    = reflect.TypeOf((*any)(nil)).Elem()
-	stringType = reflect.TypeOf("")
-	boolType   = reflect.TypeOf(false)
-	intType    = reflect.TypeOf(0)
-	floatType  = reflect.TypeOf(float64(0))
+	anyType         = reflect.TypeOf((*any)(nil)).Elem()
+	stringType      = reflect.TypeOf("")
+	stringSliceType = reflect.TypeOf([]string{})
+	boolType        = reflect.TypeOf(false)
+	intType         = reflect.TypeOf(0)
+	floatType       = reflect.TypeOf(float64(0))
 )
 
-// builtinFuncs lists standard text/template built-in functions that do not appear
-// in the user's FuncMap.
-var builtinFuncs = map[string]bool{
-	"and":      true,
-	"call":     true,
-	"html":     true,
-	"index":    true,
-	"slice":    true,
-	"js":       true,
-	"len":      true,
-	"not":      true,
-	"or":       true,
-	"print":    true,
-	"printf":   true,
-	"println":  true,
-	"urlquery": true,
-	"eq":       true,
-	"ne":       true,
-	"lt":       true,
-	"le":       true,
-	"gt":       true,
-	"ge":       true,
+// loopInfoType models the Jinja2 `loop` helper object available inside {% for %}.
+type loopInfoModel struct {
+	Index     int
+	Index0    int
+	Revindex  int
+	Revindex0 int
+	First     bool
+	Last      bool
+	Length    int
+	Depth     int
+	Depth0    int
 }
 
-type visitKey struct {
-	tmplName string
-	dotType  reflect.Type
+var loopInfoType = reflect.TypeOf(loopInfoModel{})
+
+// jinjaLoopAttrs lists lowercase Jinja2 loop.* attributes supported by gonja.
+var jinjaLoopAttrs = map[string]reflect.Type{
+	"index":     intType,
+	"index0":    intType,
+	"revindex":  intType,
+	"revindex0": intType,
+	"first":     boolType,
+	"last":      boolType,
+	"length":    intType,
+	"depth":     intType,
+	"depth0":    intType,
+	"previtem":  anyType,
+	"nextitem":  anyType,
+	"cycle":     anyType,
 }
 
-// Validate statically walks the parsed AST of every template in bindings and
-// verifies that all field accesses, method calls, range/with scopes, template
-// invocations, and function calls are valid for the bound Go view-model types.
+// jinjaBuiltinGlobals lists standard Jinja2 global identifiers available in gonja.
+var jinjaBuiltinGlobals = map[string]reflect.Type{
+	"true":      boolType,
+	"True":      boolType,
+	"false":     boolType,
+	"False":     boolType,
+	"none":      anyType,
+	"None":      anyType,
+	"range":     anyType,
+	"dict":      anyType,
+	"lipsum":    anyType,
+	"cycler":    anyType,
+	"joiner":    anyType,
+	"namespace": anyType,
+}
+
+type macroCallKey struct {
+	macro    *nodes.Macro
+	argTypes string
+}
+
+// Validate statically walks the parsed gonja AST of every bound template and
+// verifies that all variables, attribute accesses, loop element types, filters,
+// tests, and local/imported macro invocations are valid for the bound Go
+// view-model structs.
 func (e *Engine) Validate(bindings map[string]any) error {
-	if len(bindings) == 0 {
-		return nil
-	}
-
-	// Ensure every top-level parsed .tmpl file is explicitly bound to a view model.
-	for _, t := range e.tmpl.Templates() {
-		name := t.Name()
-		if name == "" || !strings.HasSuffix(name, ".tmpl") {
-			continue
-		}
+	// Ensure every loaded .j2 template file is explicitly registered in bindings.
+	for _, name := range e.TemplateNames() {
 		if _, ok := bindings[name]; !ok {
-			return fmt.Errorf("unbound template %q: register its Go view-model type in bindings", name)
+			return fmt.Errorf("unbound template %q: register its Go view-model type in bindings (or nil for macro-only partials)", name)
 		}
 	}
 
@@ -70,20 +89,43 @@ func (e *Engine) Validate(bindings map[string]any) error {
 	}
 	sort.Strings(names)
 
+	macroOwners := make(map[*nodes.Macro]map[string]*nodes.Macro)
+	for _, tmpl := range e.templates {
+		macros := tmpl.Macros()
+		for _, m := range macros {
+			macroOwners[m] = macros
+		}
+	}
+
 	c := &typeChecker{
-		engine:  e,
-		visited: make(map[visitKey]bool),
+		engine:        e,
+		visitedMacros: make(map[macroCallKey]bool),
+		macroOwners:   macroOwners,
 	}
 
 	for _, name := range names {
-		sample := bindings[name]
-		var rootType reflect.Type
-		if sample == nil {
-			rootType = anyType
-		} else {
-			rootType = reflect.TypeOf(sample)
+		tmpl, ok := e.templates[name]
+		if !ok {
+			return fmt.Errorf("template %q in bindings was not found in template directory", name)
 		}
-		if err := c.checkTemplate(name, rootType); err != nil {
+		sample := bindings[name]
+		if sample == nil {
+			// Macro-only partial: macros are type-checked when imported & called.
+			continue
+		}
+		sc, err := newRootScope(name, reflect.TypeOf(sample))
+		if err != nil {
+			return err
+		}
+		root := tmpl.Root()
+		if root == nil {
+			continue
+		}
+		// Pre-register top-level macros defined in this template so forward/recursive calls resolve.
+		for mName, m := range root.Macros {
+			sc.macros[mName] = m
+		}
+		if err := c.checkNodes(root.Nodes, &sc); err != nil {
 			return err
 		}
 	}
@@ -91,278 +133,524 @@ func (e *Engine) Validate(bindings map[string]any) error {
 }
 
 type typeChecker struct {
-	engine  *Engine
-	visited map[visitKey]bool
+	engine        *Engine
+	visitedMacros map[macroCallKey]bool
+	macroOwners   map[*nodes.Macro]map[string]*nodes.Macro
 }
 
 type scope struct {
 	tmplName string
-	root     reflect.Type
-	dot      reflect.Type
 	vars     map[string]reflect.Type
+	macros   map[string]*nodes.Macro
 }
 
-func (s scope) clone(newDot reflect.Type) scope {
+func newRootScope(tmplName string, rootType reflect.Type) (scope, error) {
+	sc := scope{
+		tmplName: tmplName,
+		vars:     make(map[string]reflect.Type),
+		macros:   make(map[string]*nodes.Macro),
+	}
+	for k, v := range jinjaBuiltinGlobals {
+		sc.vars[k] = v
+	}
+
+	t := rootType
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			if f.IsExported() {
+				sc.vars[f.Name] = f.Type
+			}
+		}
+		addMethods := func(mt reflect.Type) {
+			for i := 0; i < mt.NumMethod(); i++ {
+				m := mt.Method(i)
+				if m.IsExported() {
+					if _, exists := sc.vars[m.Name]; !exists {
+						sc.vars[m.Name] = m.Type
+					}
+				}
+			}
+		}
+		addMethods(rootType)
+		if rootType.Kind() != reflect.Pointer {
+			addMethods(reflect.PointerTo(rootType))
+		}
+	case reflect.Map:
+		// Map-backed dynamic context cannot be narrowed further.
+	default:
+		return scope{}, fmt.Errorf("template %q binding must be a struct (or nil for partials), got %s", tmplName, rootType)
+	}
+	return sc, nil
+}
+
+func (s scope) clone() scope {
 	varsCopy := make(map[string]reflect.Type, len(s.vars))
 	for k, v := range s.vars {
 		varsCopy[k] = v
 	}
+	macrosCopy := make(map[string]*nodes.Macro, len(s.macros))
+	for k, v := range s.macros {
+		macrosCopy[k] = v
+	}
 	return scope{
 		tmplName: s.tmplName,
-		root:     s.root,
-		dot:      newDot,
 		vars:     varsCopy,
+		macros:   macrosCopy,
 	}
 }
 
-func (c *typeChecker) checkTemplate(name string, dotType reflect.Type) error {
-	t := c.engine.tmpl.Lookup(name)
-	if t == nil || t.Tree == nil || t.Tree.Root == nil {
-		return fmt.Errorf("template %q is not defined", name)
-	}
-	key := visitKey{tmplName: name, dotType: dotType}
-	if c.visited[key] {
-		return nil
-	}
-	c.visited[key] = true
-
-	sc := scope{
-		tmplName: name,
-		root:     dotType,
-		dot:      dotType,
-		vars:     map[string]reflect.Type{"$": dotType},
-	}
-	return c.checkList(t.Tree.Root, sc)
-}
-
-func (c *typeChecker) checkList(list *parse.ListNode, sc scope) error {
-	if list == nil {
-		return nil
-	}
-	for _, node := range list.Nodes {
-		if err := c.checkNode(node, &sc); err != nil {
+func (c *typeChecker) checkNodes(list []nodes.Node, sc *scope) error {
+	for _, n := range list {
+		if err := c.checkNode(n, sc); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c *typeChecker) checkNode(node parse.Node, sc *scope) error {
+func (c *typeChecker) checkNode(node nodes.Node, sc *scope) error {
+	if node == nil {
+		return nil
+	}
 	switch n := node.(type) {
-	case *parse.TextNode, *parse.CommentNode, *parse.BreakNode, *parse.ContinueNode:
+	case *nodes.Data, *nodes.Comment:
 		return nil
 
-	case *parse.ActionNode:
-		_, err := c.evalPipe(n.Pipe, sc)
-		return err
+	case *nodes.Wrapper:
+		return c.checkNodes(n.Nodes, sc)
 
-	case *parse.IfNode:
-		if _, err := c.evalPipe(n.Pipe, sc); err != nil {
+	case *nodes.Output:
+		if _, err := c.evalExpr(n.Expression, sc); err != nil {
 			return err
 		}
-		if err := c.checkList(n.List, sc.clone(sc.dot)); err != nil {
-			return err
-		}
-		return c.checkList(n.ElseList, sc.clone(sc.dot))
-
-	case *parse.WithNode:
-		withSc := sc.clone(sc.dot)
-		pipeType, err := c.evalPipe(n.Pipe, &withSc)
-		if err != nil {
-			return err
-		}
-		withSc.dot = pipeType
-		if err := c.checkList(n.List, withSc); err != nil {
-			return err
-		}
-		return c.checkList(n.ElseList, sc.clone(sc.dot))
-
-	case *parse.RangeNode:
-		rangeSc := sc.clone(sc.dot)
-		collType, err := c.evalPipe(n.Pipe, &rangeSc)
-		if err != nil {
-			return err
-		}
-		keyType, elemType, err := rangeElemTypes(collType, sc.tmplName, n.String())
-		if err != nil {
-			return err
-		}
-		rangeSc.dot = elemType
-		// Handle `range $v := .Slice` or `range $k, $v := .Map`.
-		if len(n.Pipe.Decl) == 1 {
-			rangeSc.vars[n.Pipe.Decl[0].Ident[0]] = elemType
-		} else if len(n.Pipe.Decl) == 2 {
-			rangeSc.vars[n.Pipe.Decl[0].Ident[0]] = keyType
-			rangeSc.vars[n.Pipe.Decl[1].Ident[0]] = elemType
-		}
-		if err := c.checkList(n.List, rangeSc); err != nil {
-			return err
-		}
-		return c.checkList(n.ElseList, sc.clone(sc.dot))
-
-	case *parse.TemplateNode:
-		argType := anyType
-		if n.Pipe != nil {
-			var err error
-			argType, err = c.evalPipe(n.Pipe, sc)
-			if err != nil {
+		if n.Condition != nil {
+			if _, err := c.evalExpr(n.Condition, sc); err != nil {
 				return err
 			}
+		}
+		if n.Alternative != nil {
+			if _, err := c.evalExpr(n.Alternative, sc); err != nil {
+				return err
+			}
+		}
+		return nil
+
+	case *nodes.ControlStructureBlock:
+		return c.checkControlStructure(n.ControlStructure, sc)
+
+	case nodes.ControlStructureBlock:
+		return c.checkControlStructure(n.ControlStructure, sc)
+
+	default:
+		if expr, ok := node.(nodes.Expression); ok {
+			_, err := c.evalExpr(expr, sc)
+			return err
+		}
+		return nil
+	}
+}
+
+func (c *typeChecker) checkControlStructure(cs nodes.ControlStructure, sc *scope) error {
+	if cs == nil {
+		return nil
+	}
+	switch s := cs.(type) {
+	case *controlStructures.IfControlStructure:
+		for _, cond := range s.Conditions {
+			if _, err := c.evalExpr(cond, sc); err != nil {
+				return err
+			}
+		}
+		for _, w := range s.Wrappers {
+			branchScope := sc.clone()
+			if err := c.checkNodes(w.Nodes, &branchScope); err != nil {
+				return err
+			}
+		}
+		return nil
+
+	case *controlStructures.ForControlStructure:
+		collType, err := c.evalExpr(s.ObjectEvaluator, sc)
+		if err != nil {
+			return err
+		}
+		keyType, elemType, err := rangeElemTypes(collType, sc.tmplName, s.ObjectEvaluator.String())
+		if err != nil {
+			return err
+		}
+		bodyScope := sc.clone()
+		bodyScope.vars["loop"] = loopInfoType
+		if s.Value != "" {
+			bodyScope.vars[s.Key] = keyType
+			bodyScope.vars[s.Value] = elemType
 		} else {
-			argType = nil
+			bodyScope.vars[s.Key] = elemType
 		}
-		if argType == nil {
-			argType = anyType
+		if s.IfCondition != nil {
+			if _, err := c.evalExpr(s.IfCondition, &bodyScope); err != nil {
+				return err
+			}
 		}
-		return c.checkTemplate(n.Name, argType)
+		if s.BodyWrapper != nil {
+			if err := c.checkNodes(s.BodyWrapper.Nodes, &bodyScope); err != nil {
+				return err
+			}
+		}
+		if s.EmptyWrapper != nil {
+			emptyScope := sc.clone()
+			if err := c.checkNodes(s.EmptyWrapper.Nodes, &emptyScope); err != nil {
+				return err
+			}
+		}
+		return nil
+
+	case *controlStructures.MacroControlStructure:
+		if s.Macro != nil {
+			sc.macros[s.Macro.Name] = s.Macro
+		}
+		return nil
+
+	case *controlStructures.FromImportControlStructure:
+		if strNode, ok := s.FilenameExpression.(*nodes.String); ok {
+			importedTmpl, found := c.engine.templates[strNode.Val]
+			if !found {
+				return fmt.Errorf("template %q: imported template %q not found", sc.tmplName, strNode.Val)
+			}
+			importedMacros := importedTmpl.Macros()
+			for alias, origName := range s.As {
+				macro, ok := importedMacros[origName]
+				if !ok {
+					return fmt.Errorf("template %q: macro %q not found in %q", sc.tmplName, origName, strNode.Val)
+				}
+				sc.macros[alias] = macro
+			}
+			return nil
+		}
+		for alias, macro := range s.Macros {
+			sc.macros[alias] = macro
+		}
+		return nil
+
+	case *controlStructures.RawControlStructure,
+		*controlStructures.BreakControlStructure,
+		*controlStructures.ContinueControlStructure:
+		return nil
 
 	default:
 		return nil
 	}
 }
 
-func (c *typeChecker) evalPipe(pipe *parse.PipeNode, sc *scope) (reflect.Type, error) {
-	if pipe == nil {
+func (c *typeChecker) evalExpr(expr nodes.Expression, sc *scope) (reflect.Type, error) {
+	if expr == nil {
 		return anyType, nil
 	}
-	var cur reflect.Type
-	for i, cmd := range pipe.Cmds {
-		var pipedIn reflect.Type
-		if i > 0 {
-			pipedIn = cur
+	switch e := expr.(type) {
+	case *nodes.String:
+		return stringType, nil
+	case *nodes.Integer:
+		return intType, nil
+	case *nodes.Float:
+		return floatType, nil
+	case *nodes.Bool:
+		return boolType, nil
+	case *nodes.None:
+		return anyType, nil
+
+	case *nodes.Name:
+		name := e.Name.Val
+		if t, ok := sc.vars[name]; ok {
+			return t, nil
 		}
-		t, err := c.evalCommand(cmd, sc, pipedIn)
+		if _, ok := sc.macros[name]; ok {
+			return anyType, nil
+		}
+		return nil, fmt.Errorf("template %q: undefined variable %q", sc.tmplName, name)
+
+	case *nodes.GetAttribute:
+		baseType, err := c.evalNode(e.Node, sc)
 		if err != nil {
 			return nil, err
 		}
-		cur = t
-	}
-	if len(pipe.Decl) == 1 && !pipe.IsAssign {
-		sc.vars[pipe.Decl[0].Ident[0]] = cur
-	} else if len(pipe.Decl) == 1 && pipe.IsAssign {
-		sc.vars[pipe.Decl[0].Ident[0]] = cur
-	}
-	return cur, nil
-}
+		return resolveMember(baseType, e.Attribute, sc.tmplName)
 
-func (c *typeChecker) evalCommand(cmd *parse.CommandNode, sc *scope, pipedIn reflect.Type) (reflect.Type, error) {
-	if len(cmd.Args) == 0 {
+	case *nodes.GetItem:
+		baseType, err := c.evalNode(e.Node, sc)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := c.evalNode(e.Arg, sc); err != nil {
+			return nil, err
+		}
+		return indexElemType(baseType), nil
+
+	case *nodes.GetSlice:
+		baseType, err := c.evalNode(e.Node, sc)
+		if err != nil {
+			return nil, err
+		}
+		if e.Start != nil {
+			if _, err := c.evalExpr(e.Start, sc); err != nil {
+				return nil, err
+			}
+		}
+		if e.End != nil {
+			if _, err := c.evalExpr(e.End, sc); err != nil {
+				return nil, err
+			}
+		}
+		return baseType, nil
+
+	case *nodes.Call:
+		return c.evalCall(e, sc)
+
+	case *nodes.FilteredExpression:
+		curType, err := c.evalExpr(e.Expression, sc)
+		if err != nil {
+			return nil, err
+		}
+		for _, fc := range e.Filters {
+			if !c.engine.env.Filters.Exists(fc.Name) {
+				return nil, fmt.Errorf("template %q: undefined filter %q", sc.tmplName, fc.Name)
+			}
+			for _, arg := range fc.Args {
+				if _, err := c.evalExpr(arg, sc); err != nil {
+					return nil, err
+				}
+			}
+			for _, kwarg := range fc.Kwargs {
+				if _, err := c.evalExpr(kwarg, sc); err != nil {
+					return nil, err
+				}
+			}
+			curType = inferFilterResultType(fc.Name, curType)
+		}
+		return curType, nil
+
+	case *nodes.TestExpression:
+		if _, err := c.evalExpr(e.Expression, sc); err != nil {
+			return nil, err
+		}
+		if e.Test != nil {
+			if !c.engine.env.Tests.Exists(e.Test.Name) {
+				return nil, fmt.Errorf("template %q: undefined test %q", sc.tmplName, e.Test.Name)
+			}
+			for _, arg := range e.Test.Args {
+				if _, err := c.evalExpr(arg, sc); err != nil {
+					return nil, err
+				}
+			}
+			for _, kwarg := range e.Test.Kwargs {
+				if _, err := c.evalExpr(kwarg, sc); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return boolType, nil
+
+	case *nodes.BinaryExpression:
+		if _, err := c.evalExpr(e.Left, sc); err != nil {
+			return nil, err
+		}
+		if _, err := c.evalExpr(e.Right, sc); err != nil {
+			return nil, err
+		}
+		return anyType, nil
+
+	case *nodes.UnaryExpression:
+		return c.evalExpr(e.Term, sc)
+
+	case *nodes.Negation:
+		if _, err := c.evalExpr(e.Term, sc); err != nil {
+			return nil, err
+		}
+		return boolType, nil
+
+	case *nodes.ConditionalExpression:
+		if _, err := c.evalExpr(e.Condition, sc); err != nil {
+			return nil, err
+		}
+		t1, err := c.evalExpr(e.Expression, sc)
+		if err != nil {
+			return nil, err
+		}
+		if e.Alternative != nil {
+			if _, err := c.evalExpr(e.Alternative, sc); err != nil {
+				return nil, err
+			}
+		}
+		return t1, nil
+
+	case *nodes.List:
+		for _, item := range e.Val {
+			if _, err := c.evalExpr(item, sc); err != nil {
+				return nil, err
+			}
+		}
+		return reflect.TypeOf([]any{}), nil
+
+	case *nodes.Tuple:
+		for _, item := range e.Val {
+			if _, err := c.evalExpr(item, sc); err != nil {
+				return nil, err
+			}
+		}
+		return reflect.TypeOf([]any{}), nil
+
+	case *nodes.Dict:
+		for _, pair := range e.Pairs {
+			if _, err := c.evalExpr(pair.Key, sc); err != nil {
+				return nil, err
+			}
+			if _, err := c.evalExpr(pair.Value, sc); err != nil {
+				return nil, err
+			}
+		}
+		return reflect.TypeOf(map[string]any{}), nil
+
+	default:
 		return anyType, nil
 	}
-	first := cmd.Args[0]
-	rest := cmd.Args[1:]
+}
 
-	// Evaluate all argument expressions first so nested expressions are always checked.
-	argTypes := make([]reflect.Type, 0, len(rest)+1)
-	for _, arg := range rest {
-		t, err := c.evalArg(arg, sc)
+func (c *typeChecker) evalNode(node nodes.Node, sc *scope) (reflect.Type, error) {
+	if expr, ok := node.(nodes.Expression); ok {
+		return c.evalExpr(expr, sc)
+	}
+	return anyType, nil
+}
+
+func (c *typeChecker) evalCall(call *nodes.Call, sc *scope) (reflect.Type, error) {
+	argTypes := make([]reflect.Type, 0, len(call.Args))
+	for _, arg := range call.Args {
+		t, err := c.evalExpr(arg, sc)
 		if err != nil {
 			return nil, err
 		}
 		argTypes = append(argTypes, t)
 	}
-	if pipedIn != nil {
-		argTypes = append(argTypes, pipedIn)
-	}
-
-	switch n := first.(type) {
-	case *parse.IdentifierNode:
-		return c.evalFuncCall(n.Ident, len(argTypes), sc.tmplName)
-	case *parse.FieldNode:
-		return resolveIdentChain(sc.dot, n.Ident, len(argTypes), sc.tmplName)
-	case *parse.VariableNode:
-		base, ok := sc.vars[n.Ident[0]]
-		if !ok {
-			return nil, fmt.Errorf("template %q: undefined variable %s", sc.tmplName, n.Ident[0])
-		}
-		if len(n.Ident) == 1 {
-			return base, nil
-		}
-		return resolveIdentChain(base, n.Ident[1:], len(argTypes), sc.tmplName)
-	case *parse.ChainNode:
-		base, err := c.evalArg(n.Node, sc)
+	kwTypes := make(map[string]reflect.Type, len(call.Kwargs))
+	for k, kwarg := range call.Kwargs {
+		t, err := c.evalExpr(kwarg, sc)
 		if err != nil {
 			return nil, err
 		}
-		return resolveIdentChain(base, n.Field, len(argTypes), sc.tmplName)
-	default:
-		return c.evalArg(first, sc)
+		kwTypes[k] = t
 	}
-}
 
-func (c *typeChecker) evalArg(arg parse.Node, sc *scope) (reflect.Type, error) {
-	switch n := arg.(type) {
-	case *parse.DotNode:
-		return sc.dot, nil
-	case *parse.NilNode:
-		return anyType, nil
-	case *parse.BoolNode:
-		return boolType, nil
-	case *parse.StringNode:
-		return stringType, nil
-	case *parse.NumberNode:
-		if n.IsInt {
-			return intType, nil
-		}
-		return floatType, nil
-	case *parse.FieldNode:
-		return resolveIdentChain(sc.dot, n.Ident, 0, sc.tmplName)
-	case *parse.VariableNode:
-		base, ok := sc.vars[n.Ident[0]]
-		if !ok {
-			return nil, fmt.Errorf("template %q: undefined variable %s", sc.tmplName, n.Ident[0])
-		}
-		if len(n.Ident) == 1 {
-			return base, nil
-		}
-		return resolveIdentChain(base, n.Ident[1:], 0, sc.tmplName)
-	case *parse.ChainNode:
-		base, err := c.evalArg(n.Node, sc)
-		if err != nil {
-			return nil, err
-		}
-		return resolveIdentChain(base, n.Field, 0, sc.tmplName)
-	case *parse.IdentifierNode:
-		return c.evalFuncCall(n.Ident, 0, sc.tmplName)
-	case *parse.PipeNode:
-		return c.evalPipe(n, sc)
-	default:
-		return anyType, nil
-	}
-}
-
-func (c *typeChecker) evalFuncCall(name string, numArgs int, tmplName string) (reflect.Type, error) {
-	if builtinFuncs[name] {
-		switch name {
-		case "eq", "ne", "lt", "le", "gt", "ge", "not":
-			return boolType, nil
-		case "len":
-			return intType, nil
-		case "print", "printf", "println", "html", "js", "urlquery":
+	// Direct call to a local or imported Jinja macro: statically type-check macro body!
+	if nameNode, ok := call.Func.(*nodes.Name); ok {
+		if macro, isMacro := sc.macros[nameNode.Name.Val]; isMacro {
+			if err := c.checkMacroCall(macro, argTypes, kwTypes, sc); err != nil {
+				return nil, err
+			}
 			return stringType, nil
-		default:
-			return anyType, nil
 		}
 	}
-	fn, ok := c.engine.funcs[name]
-	if !ok {
-		return nil, fmt.Errorf("template %q: undefined function %q", tmplName, name)
+
+	fnType, err := c.evalNode(call.Func, sc)
+	if err != nil {
+		return nil, err
 	}
-	ft := reflect.TypeOf(fn)
-	if ft == nil || ft.Kind() != reflect.Func {
-		return nil, fmt.Errorf("template %q: %q in FuncMap is not a function", tmplName, name)
-	}
-	if ft.IsVariadic() {
-		if numArgs < ft.NumIn()-1 {
-			return nil, fmt.Errorf("template %q: function %q expects at least %d args, got %d", tmplName, name, ft.NumIn()-1, numArgs)
-		}
-	} else if numArgs != ft.NumIn() {
-		return nil, fmt.Errorf("template %q: function %q expects %d args, got %d", tmplName, name, ft.NumIn(), numArgs)
-	}
-	if ft.NumOut() == 0 {
+	if fnType == nil || fnType == anyType || fnType.Kind() != reflect.Func {
 		return anyType, nil
 	}
-	return ft.Out(0), nil
+	// If fnType came from a struct method via Type.MethodByName, the receiver is
+	// included in NumIn() only for method expressions, not bound values; handle both.
+	if fnType.NumOut() == 0 {
+		return anyType, nil
+	}
+	return fnType.Out(0), nil
+}
+
+func (c *typeChecker) checkMacroCall(macro *nodes.Macro, argTypes []reflect.Type, kwTypes map[string]reflect.Type, caller *scope) error {
+	var sigParts []string
+	macroScope := scope{
+		tmplName: caller.tmplName + " -> macro " + macro.Name,
+		vars:     make(map[string]reflect.Type),
+		macros:   make(map[string]*nodes.Macro),
+	}
+	for k, v := range jinjaBuiltinGlobals {
+		macroScope.vars[k] = v
+	}
+	// Macros can call themselves, sibling macros from their defining template,
+	// and any macros visible in caller scope.
+	if siblings, ok := c.macroOwners[macro]; ok {
+		for k, m := range siblings {
+			macroScope.macros[k] = m
+		}
+	}
+	for k, m := range caller.macros {
+		macroScope.macros[k] = m
+	}
+	macroScope.macros[macro.Name] = macro
+
+	for i, pair := range macro.Kwargs {
+		paramName := ""
+		switch kn := pair.Key.(type) {
+		case *nodes.String:
+			paramName = kn.Val
+		case *nodes.Name:
+			paramName = kn.Name.Val
+		}
+		if paramName == "" {
+			continue
+		}
+		paramType := anyType
+		if i < len(argTypes) {
+			paramType = argTypes[i]
+		} else if kt, ok := kwTypes[paramName]; ok {
+			paramType = kt
+		} else if pair.Value != nil {
+			if dt, err := c.evalExpr(pair.Value, &macroScope); err == nil {
+				paramType = dt
+			}
+		}
+		macroScope.vars[paramName] = paramType
+		sigParts = append(sigParts, paramName+"="+fmt.Sprint(paramType))
+	}
+	if macro.VarArgsName != "" {
+		macroScope.vars[macro.VarArgsName] = reflect.TypeOf([]any{})
+	}
+	if macro.KwArgsName != "" {
+		macroScope.vars[macro.KwArgsName] = reflect.TypeOf(map[string]any{})
+	}
+
+	key := macroCallKey{
+		macro:    macro,
+		argTypes: strings.Join(sigParts, ","),
+	}
+	if c.visitedMacros[key] {
+		return nil
+	}
+	c.visitedMacros[key] = true
+
+	if macro.Wrapper == nil {
+		return nil
+	}
+	return c.checkNodes(macro.Wrapper.Nodes, &macroScope)
+}
+
+func inferFilterResultType(name string, inType reflect.Type) reflect.Type {
+	switch name {
+	case "quote", "lower", "upper", "trim", "join", "string", "replace", "title", "capitalize":
+		return stringType
+	case "doc_lines":
+		return stringSliceType
+	case "length", "int":
+		return intType
+	case "float":
+		return floatType
+	case "list":
+		return inType
+	default:
+		return anyType
+	}
 }
 
 func rangeElemTypes(t reflect.Type, tmplName, expr string) (keyType, elemType reflect.Type, err error) {
@@ -377,47 +665,47 @@ func rangeElemTypes(t reflect.Type, tmplName, expr string) (keyType, elemType re
 		return intType, t.Elem(), nil
 	case reflect.Map:
 		return t.Key(), t.Elem(), nil
-	case reflect.Chan:
-		return intType, t.Elem(), nil
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return intType, t, nil
 	default:
-		return nil, nil, fmt.Errorf("template %q: cannot range over %s of non-iterable type %s", tmplName, expr, t)
+		return nil, nil, fmt.Errorf("template %q: cannot iterate over %s of non-iterable type %s", tmplName, expr, t)
 	}
 }
 
-func resolveIdentChain(base reflect.Type, idents []string, finalArgs int, tmplName string) (reflect.Type, error) {
-	cur := base
-	for i, ident := range idents {
-		argsForStep := 0
-		if i == len(idents)-1 {
-			argsForStep = finalArgs
-		}
-		next, err := resolveMember(cur, ident, argsForStep, tmplName)
-		if err != nil {
-			return nil, err
-		}
-		cur = next
+func indexElemType(t reflect.Type) reflect.Type {
+	if t == nil || t == anyType {
+		return anyType
 	}
-	return cur, nil
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return t.Elem()
+	case reflect.String:
+		return stringType
+	default:
+		return anyType
+	}
 }
 
-func resolveMember(t reflect.Type, name string, numArgs int, tmplName string) (reflect.Type, error) {
+func resolveMember(t reflect.Type, name string, tmplName string) (reflect.Type, error) {
 	if t == nil || t == anyType || t.Kind() == reflect.Interface {
 		return anyType, nil
 	}
-
-	// Check methods on both t and *t (text/template auto-takes address for pointer receivers).
-	if m, ok := lookupMethod(t, name); ok {
-		return checkMethodSignature(m, name, numArgs, tmplName)
+	if t == loopInfoType {
+		if lt, ok := jinjaLoopAttrs[name]; ok {
+			return lt, nil
+		}
+		return nil, fmt.Errorf("template %q: unknown loop attribute %q", tmplName, name)
 	}
 
+	if m, ok := lookupMethod(t, name); ok {
+		return m.Type, nil
+	}
 	deref := t
 	for deref.Kind() == reflect.Pointer {
 		deref = deref.Elem()
 		if m, ok := lookupMethod(deref, name); ok {
-			return checkMethodSignature(m, name, numArgs, tmplName)
+			return m.Type, nil
 		}
 	}
 
@@ -430,19 +718,13 @@ func resolveMember(t reflect.Type, name string, numArgs int, tmplName string) (r
 		if !f.IsExported() {
 			return nil, fmt.Errorf("template %q: field %q on type %s is unexported", tmplName, name, t)
 		}
-		if numArgs > 0 {
-			return nil, fmt.Errorf("template %q: field %q on type %s is not a method (got %d args)", tmplName, name, t, numArgs)
-		}
 		return f.Type, nil
 	case reflect.Map:
-		if numArgs > 0 {
-			return nil, fmt.Errorf("template %q: map key %q on type %s is not a method", tmplName, name, t)
-		}
 		return deref.Elem(), nil
 	case reflect.Interface:
 		return anyType, nil
 	default:
-		return nil, fmt.Errorf("template %q: cannot access field or method %q on type %s", tmplName, name, t)
+		return nil, fmt.Errorf("template %q: cannot access attribute %q on type %s", tmplName, name, t)
 	}
 }
 
@@ -456,21 +738,4 @@ func lookupMethod(t reflect.Type, name string) (reflect.Method, bool) {
 		}
 	}
 	return reflect.Method{}, false
-}
-
-func checkMethodSignature(m reflect.Method, name string, numArgs int, tmplName string) (reflect.Type, error) {
-	mt := m.Type
-	// Subtract 1 for receiver.
-	expectedArgs := mt.NumIn() - 1
-	if mt.IsVariadic() {
-		if numArgs < expectedArgs-1 {
-			return nil, fmt.Errorf("template %q: method %q expects at least %d args, got %d", tmplName, name, expectedArgs-1, numArgs)
-		}
-	} else if numArgs != expectedArgs {
-		return nil, fmt.Errorf("template %q: method %q expects %d args, got %d", tmplName, name, expectedArgs, numArgs)
-	}
-	if mt.NumOut() == 0 {
-		return anyType, nil
-	}
-	return mt.Out(0), nil
 }

@@ -8,6 +8,15 @@ go_library(
     ],
     importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/render",
     visibility = ["//aepgen:__subpackages__"],
+    deps = [
+        "@com_github_nikolalohinski_gonja_v2//:gonja",
+        "@com_github_nikolalohinski_gonja_v2//builtins",
+        "@com_github_nikolalohinski_gonja_v2//builtins/control_structures",
+        "@com_github_nikolalohinski_gonja_v2//config",
+        "@com_github_nikolalohinski_gonja_v2//exec",
+        "@com_github_nikolalohinski_gonja_v2//loaders",
+        "@com_github_nikolalohinski_gonja_v2//nodes",
+    ],
 )
 
 go_test(
