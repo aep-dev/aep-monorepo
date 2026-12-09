@@ -649,5 +649,69 @@ describe("convertToOpenAPI", () => {
         oas.paths["/jobs/{job_id}:run"].post?.["x-aep-long-running-operation"],
       ).toBeDefined();
     });
+
+    it("should preserve per-pattern collection names and ID parameter names for multi-pattern resources", () => {
+      const item: Resource = {
+        singular: "book",
+        plural: "books",
+        parents: [],
+        children: [],
+        patternElems: ["orgs", "{org_id}", "books", "{book_id}"],
+        patterns: [
+          ["orgs", "{org_id}", "books", "{book_id}"],
+          ["archives", "{archive_id}", "volumes", "{volume_id}"],
+        ],
+        schema: { type: "object" },
+        listMethod: {
+          hasUnreachableResources: false,
+          supportsFilter: false,
+          supportsSkip: false,
+        },
+        getMethod: {},
+        customMethods: [
+          {
+            name: "batchGet",
+            method: "GET",
+            request: null,
+            response: { type: "object" },
+            isCollectionMethod: true,
+          },
+        ],
+      };
+
+      const oas = convertToOpenAPI({
+        name: "multi-pattern-api",
+        serverURL: "https://api.example.com",
+        contact: null,
+        schemas: {},
+        resources: { book: item },
+      });
+
+      expect(oas.paths["/orgs/{org_id}/books"]).toBeDefined();
+      expect(oas.paths["/orgs/{org_id}/books/{book_id}"]).toBeDefined();
+      expect(oas.paths["/orgs/{org_id}/books:batchGet"]).toBeDefined();
+      expect(oas.paths["/archives/{archive_id}/volumes"]).toBeDefined();
+      expect(
+        oas.paths["/archives/{archive_id}/volumes/{volume_id}"],
+      ).toBeDefined();
+      expect(
+        oas.paths["/archives/{archive_id}/volumes:batchGet"],
+      ).toBeDefined();
+
+      const volumeGetParams =
+        oas.paths["/archives/{archive_id}/volumes/{volume_id}"].get
+          ?.parameters || [];
+      expect(volumeGetParams.map((p) => p.name)).toEqual([
+        "archive_id",
+        "volume_id",
+      ]);
+
+      expect(
+        oas.components?.schemas["book"]["x-aep-resource"]?.patterns,
+      ).toEqual([
+        "orgs/{org_id}/books/{book_id}",
+        "archives/{archive_id}/volumes/{volume_id}",
+      ]);
+    });
   });
 });

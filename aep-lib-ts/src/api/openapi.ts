@@ -39,11 +39,7 @@ export function convertToOpenAPI(api: API): OpenAPI {
 
   for (const r of Object.values(api.resources)) {
     const schema = { ...r.schema };
-    const [collection, parentPWPS] = generateParentPatternsWithParams(r);
-
-    if (parentPWPS.length === 0) {
-      parentPWPS.push({ pattern: "", params: [] });
-    }
+    const bindings = generateResourcePatternBindings(r);
 
     const patterns: string[] = [];
     const schemaRef = `#/components/schemas/${r.singular}`;
@@ -57,22 +53,6 @@ export function convertToOpenAPI(api: API): OpenAPI {
           schema: resourceSchema,
         },
       },
-    };
-
-    const rawPatternElems = allPatternElems(r);
-    const idParamName =
-      rawPatternElems.length > 0 && rawPatternElems[0].length > 0
-        ? rawPatternElems[0][rawPatternElems[0].length - 1].replace(
-            /^\{|\}$/g,
-            "",
-          )
-        : singular;
-
-    const idParam: Parameter = {
-      in: "path",
-      name: idParamName,
-      required: true,
-      schema: { type: "string" },
     };
 
     const resourceResponse: Response = {
@@ -91,7 +71,15 @@ export function convertToOpenAPI(api: API): OpenAPI {
       schema: { type: "string" },
     };
 
-    for (const pwp of parentPWPS) {
+    for (const binding of bindings) {
+      const { parentPattern, collection, idParamName } = binding;
+      const pwp = { pattern: parentPattern, params: binding.params };
+      const idParam: Parameter = {
+        in: "path",
+        name: idParamName,
+        required: true,
+        schema: { type: "string" },
+      };
       const resourcePath = `${pwp.pattern}${collection}/{${idParamName}}`;
       patterns.push(resourcePath.slice(1));
 
@@ -411,6 +399,52 @@ export function convertToOpenAPI(api: API): OpenAPI {
     paths,
     components,
   };
+}
+
+interface ResourcePatternBinding {
+  parentPattern: string;
+  collection: string;
+  idParamName: string;
+  params: PathWithParams["params"];
+}
+
+function generateResourcePatternBindings(
+  resource: Resource,
+): ResourcePatternBinding[] {
+  const patternList = allPatternElems(resource);
+  if (patternList.length > 0) {
+    return patternList.map((elems) => {
+      const collection = `/${elems[elems.length - 2]}`;
+      const idParamName = elems[elems.length - 1].replace(/^\{|\}$/g, "");
+      const params: PathWithParams["params"] = [];
+      for (let i = 0; i < elems.length - 2; i += 2) {
+        const pElem = elems[i + 1];
+        params.push({
+          in: "path",
+          name: pElem.slice(1, -1),
+          required: true,
+          schema: { type: "string" },
+        });
+      }
+      const prefix = elems.slice(0, elems.length - 2).join("/");
+      return {
+        parentPattern: prefix ? `/${prefix}` : "",
+        collection,
+        idParamName,
+        params,
+      };
+    });
+  }
+
+  const [collection, parentPWPS] = generateParentPatternsWithParams(resource);
+  const effectivePWPS =
+    parentPWPS.length > 0 ? parentPWPS : [{ pattern: "", params: [] }];
+  return effectivePWPS.map((pwp) => ({
+    parentPattern: pwp.pattern,
+    collection,
+    idParamName: resource.singular,
+    params: pwp.params,
+  }));
 }
 
 export function generateParentPatternsWithParams(

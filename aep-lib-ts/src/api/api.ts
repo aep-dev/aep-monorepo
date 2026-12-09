@@ -10,7 +10,7 @@ import {
   Response as OpenAPIResponse,
   RequestBody as OpenAPIRequestBody,
 } from "../openapi/types.js";
-import { normalizeSchema } from "../openapi/openapi.js";
+import { OpenAPIImpl, normalizeSchema } from "../openapi/openapi.js";
 import {
   FIELD_ETAG_NAME,
   FIELD_FILTER_NAME,
@@ -46,6 +46,7 @@ export class APIClient {
       );
     }
     logger.info(`reading openapi file: ${openAPI.openapi || openAPI.swagger}`);
+    const openAPIImpl = new OpenAPIImpl(openAPI);
     const resourceBySingular: Record<string, Resource> = {};
     const customMethodsByPattern: Record<string, CustomMethod[]> = {};
     const collectionCustomMethodsByPattern: Record<string, CustomMethod[]> = {};
@@ -91,10 +92,12 @@ export class APIClient {
               pathItem.delete.parameters,
               FIELD_FORCE_NAME,
               "",
+              openAPIImpl,
             ),
             supportsIfMatch: hasHeaderParam(
               pathItem.delete.parameters,
               HEADER_IF_MATCH_NAME,
+              openAPIImpl,
             ),
           };
           if (opLRO?.response?.schema) {
@@ -122,6 +125,7 @@ export class APIClient {
               supportsIfMatch: hasHeaderParam(
                 pathItem.patch.parameters,
                 HEADER_IF_MATCH_NAME,
+                openAPIImpl,
               ),
             };
           }
@@ -141,6 +145,7 @@ export class APIClient {
               supportsIfMatch: hasHeaderParam(
                 pathItem.put.parameters,
                 HEADER_IF_MATCH_NAME,
+                openAPIImpl,
               ),
             };
           }
@@ -162,11 +167,13 @@ export class APIClient {
                 pathItem.post.parameters,
                 FIELD_ID_NAME,
                 "",
+                openAPIImpl,
               ),
               supportsRequestID: hasParam(
                 pathItem.post.parameters,
                 FIELD_REQUEST_ID_NAME,
                 "",
+                openAPIImpl,
               ),
               isLongRunning: opLRO != null,
             };
@@ -209,7 +216,8 @@ export class APIClient {
                   listMethod.hasUnreachableResources = true;
                 }
 
-                for (const param of pathItem.get.parameters || []) {
+                for (const rawParam of pathItem.get.parameters || []) {
+                  const param = openAPIImpl.resolveParameter(rawParam);
                   switch (param.name) {
                     case FIELD_SKIP_NAME:
                       listMethod.supportsSkip = true;
@@ -303,9 +311,11 @@ export class APIClient {
 
     // Add non-resource schemas to API's schemas
     const schemas: Record<string, Schema> = {};
-    for (const [key, schema] of Object.entries(
-      openAPI.components?.schemas || {},
-    )) {
+    const rawSchemas =
+      openAPI.swagger === "2.0"
+        ? openAPI.definitions || {}
+        : openAPI.components?.schemas || {};
+    for (const [key, schema] of Object.entries(rawSchemas)) {
       if (!resourceBySingular[key]) {
         schemas[key] = normalizeSchema(schema);
       }
@@ -410,11 +420,13 @@ function hasParam(
   params: Parameter[] | undefined,
   name: string,
   location: string,
+  openAPIImpl: OpenAPIImpl,
 ): boolean {
   if (!params) {
     return false;
   }
-  for (const param of params) {
+  for (const rawParam of params) {
+    const param = openAPIImpl.resolveParameter(rawParam);
     if (param.name !== name) {
       continue;
     }
@@ -429,12 +441,14 @@ function hasParam(
 function hasHeaderParam(
   params: Parameter[] | undefined,
   name: string,
+  openAPIImpl: OpenAPIImpl,
 ): boolean {
   if (!params) {
     return false;
   }
   const lower = name.toLowerCase();
-  for (const param of params) {
+  for (const rawParam of params) {
+    const param = openAPIImpl.resolveParameter(rawParam);
     if (
       param.name?.toLowerCase() === lower &&
       (!param.in || param.in.toLowerCase() === "header")
@@ -647,38 +661,7 @@ async function dereferenceSchema(
   schema: Schema,
   openAPI: OpenAPI,
 ): Promise<Schema> {
-  if (!schema.$ref) {
-    return normalizeSchema(schema);
-  }
-
-  if (schema.$ref.startsWith("http://") || schema.$ref.startsWith("https://")) {
-    logger.debug(`Fetching external schema from ${schema.$ref}...`);
-    const response = await fetch(schema.$ref);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch external schema: ${schema.$ref}`);
-    }
-    const externalSchema = (await response.json()) as Schema;
-    logger.debug(
-      `Final schema fetched from ${schema.$ref}: ${JSON.stringify(externalSchema)}`,
-    );
-    return dereferenceSchema(externalSchema, openAPI);
-  }
-
-  const parts = schema.$ref.split("/");
-  const key = parts[parts.length - 1];
-  let childSchema: Schema | undefined;
-
-  if (openAPI.swagger === "2.0") {
-    childSchema = openAPI.definitions?.[key];
-  } else {
-    childSchema = openAPI.components?.schemas[key];
-  }
-
-  if (!childSchema) {
-    throw new Error(`Schema "${schema.$ref}" not found`);
-  }
-
-  return dereferenceSchema(childSchema, openAPI);
+  return new OpenAPIImpl(openAPI).dereferenceSchema(schema);
 }
 
 function plural(singular: string): string {

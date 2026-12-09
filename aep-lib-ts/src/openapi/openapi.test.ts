@@ -162,5 +162,80 @@ describe("OpenAPI 3.x types and utilities", () => {
       ]);
       expect(spec.components?.securitySchemes?.oauth2.type).toBe("oauth2");
     });
+
+    it("resolves internal $refs inside externally fetched schemas relative to the external document", async () => {
+      const originalFetch = global.fetch;
+      const externalDoc = {
+        $ref: "#/$defs/SubType",
+        $defs: {
+          SubType: {
+            type: "object",
+            properties: {
+              label: { type: ["string", "null"] },
+            },
+          },
+          OtherType: {
+            type: "object",
+            properties: {
+              count: { type: "integer" },
+            },
+          },
+        },
+      };
+
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        text: async () => JSON.stringify(externalDoc),
+      }) as unknown as typeof fetch;
+
+      try {
+        const spec: OpenAPI = {
+          openapi: "3.1.0",
+          info: { title: "Ext API", description: "", version: "1.0" },
+          paths: {},
+          components: { schemas: {} },
+        };
+        const impl = new OpenAPIImpl(spec);
+
+        const resolved = await impl.dereferenceSchema({
+          $ref: "https://schemas.example.com/sub.json",
+        });
+        expect(resolved.type).toBe("object");
+        expect(resolved.properties?.label.type).toBe("string");
+        expect(resolved.properties?.label.nullable).toBe(true);
+
+        const resolvedFragment = await impl.dereferenceSchema({
+          $ref: "https://schemas.example.com/sub.json#/$defs/OtherType",
+        });
+        expect(resolvedFragment.properties?.count.type).toBe("integer");
+      } finally {
+        global.fetch = originalFetch;
+      }
+    });
+
+    it("resolves shared parameters referenced via $ref", () => {
+      const spec: OpenAPI = {
+        openapi: "3.1.0",
+        info: { title: "Param API", description: "", version: "1.0" },
+        paths: {},
+        components: {
+          schemas: {},
+          parameters: {
+            IfMatch: {
+              in: "header",
+              name: "If-Match",
+              schema: { type: "string" },
+            },
+          },
+        },
+      };
+
+      const impl = new OpenAPIImpl(spec);
+      const resolved = impl.resolveParameter({
+        $ref: "#/components/parameters/IfMatch",
+      });
+      expect(resolved.name).toBe("If-Match");
+      expect(resolved.in).toBe("header");
+    });
   });
 });

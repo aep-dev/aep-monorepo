@@ -185,6 +185,7 @@ export interface Schema {
 
 export interface Components {
   schemas: Record<string, Schema>;
+  parameters?: Record<string, Parameter>;
   securitySchemes?: Record<string, SecurityScheme>;
 }
 
@@ -197,4 +198,5 @@ export interface OpenAPI {
   components?: Components;
   security?: SecurityRequirement[];
   definitions?: Record<string, Schema>; // OAS 2.0
+  parameters?: Record<string, Parameter>; // OAS 2.0
 }

@@ -3,12 +3,42 @@ import {
   OAS2,
   OAS3,
   ContentType,
+  Parameter,
   Schema,
   Response,
   RequestBody,
 } from "./types.js";
 
 import yaml from "js-yaml";
+
+/**
+ * Resolves a local RFC 6901 JSON Pointer (e.g. `#/$defs/SubType` or
+ * `#/components/schemas/Book`) against the provided document.
+ */
+export function resolveJsonPointer(doc: unknown, ref: string): unknown {
+  if (!ref.startsWith("#")) {
+    return undefined;
+  }
+  if (ref === "#" || ref === "#/") {
+    return doc;
+  }
+  const segments = ref
+    .slice(2)
+    .split("/")
+    .map((s) => s.replace(/~1/g, "/").replace(/~0/g, "~"));
+  let current: unknown = doc;
+  for (const seg of segments) {
+    if (
+      current === null ||
+      typeof current !== "object" ||
+      !(seg in (current as Record<string, unknown>))
+    ) {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[seg];
+  }
+  return current;
+}
 
 /**
  * Normalizes OpenAPI 3.1 type arrays (e.g. `["string", "null"]`) into a single
@@ -77,39 +107,108 @@ export class OpenAPIImpl {
     return "";
   }
 
-  async dereferenceSchema(schema: Schema): Promise<Schema> {
-    if (schema.$ref) {
-      if (
-        schema.$ref.startsWith("http://") ||
-        schema.$ref.startsWith("https://")
-      ) {
-        const body = await readFileOrURL(schema.$ref);
-        const refSchema = (await parseYAML(body)) as unknown as Schema;
-        return this.dereferenceSchema(refSchema);
-      }
-      if (!schema.$ref.startsWith("#")) {
-        throw new Error(`unsupported schema reference ${schema.$ref}`);
-      }
-      const parts = schema.$ref.split("/");
-      const key = parts[parts.length - 1];
-      let childSchema: Schema | undefined;
+  resolveParameter(
+    param: Parameter,
+    visited: Set<string> = new Set(),
+  ): Parameter {
+    if (!param.$ref || !param.$ref.startsWith("#")) {
+      return param;
+    }
+    if (visited.has(param.$ref)) {
+      return param;
+    }
+    visited.add(param.$ref);
 
+    let resolved = resolveJsonPointer(this.api, param.$ref) as
+      | Parameter
+      | undefined;
+    if (!resolved) {
+      const parts = param.$ref.split("/");
+      const key = parts[parts.length - 1];
+      resolved =
+        this.oasVersion() === OAS2
+          ? this.api.parameters?.[key]
+          : this.api.components?.parameters?.[key];
+    }
+    if (!resolved) {
+      return param;
+    }
+    return this.resolveParameter(resolved, visited);
+  }
+
+  async dereferenceSchema(schema: Schema): Promise<Schema> {
+    return this.dereferenceSchemaInDoc(schema, this.api, "#root", new Set());
+  }
+
+  private async dereferenceSchemaInDoc(
+    schema: Schema,
+    doc: unknown,
+    docKey: string,
+    visited: Set<string>,
+  ): Promise<Schema> {
+    if (!schema.$ref) {
+      return normalizeSchema(schema);
+    }
+
+    const ref = schema.$ref;
+    if (ref.startsWith("http://") || ref.startsWith("https://")) {
+      if (visited.has(ref)) {
+        throw new Error(`circular schema reference ${ref}`);
+      }
+      visited.add(ref);
+
+      const hashIndex = ref.indexOf("#");
+      const baseURL = hashIndex === -1 ? ref : ref.slice(0, hashIndex);
+      const fragment = hashIndex === -1 ? "" : ref.slice(hashIndex);
+
+      const body = await readFileOrURL(baseURL);
+      const externalDoc = (await parseYAML(body)) as unknown;
+
+      let target: Schema | undefined;
+      if (fragment) {
+        target = resolveJsonPointer(externalDoc, fragment) as
+          | Schema
+          | undefined;
+        if (!target) {
+          throw new Error(`schema ${ref} not found`);
+        }
+      } else {
+        target = externalDoc as Schema;
+      }
+
+      return this.dereferenceSchemaInDoc(target, externalDoc, baseURL, visited);
+    }
+
+    if (!ref.startsWith("#")) {
+      throw new Error(`unsupported schema reference ${ref}`);
+    }
+
+    const cycleKey = `${docKey}:${ref}`;
+    if (visited.has(cycleKey)) {
+      throw new Error(`circular schema reference ${ref}`);
+    }
+    visited.add(cycleKey);
+
+    let childSchema = resolveJsonPointer(doc, ref) as Schema | undefined;
+
+    if (!childSchema && docKey === "#root") {
+      const parts = ref.split("/");
+      const key = parts[parts.length - 1];
       switch (this.oasVersion()) {
         case OAS2:
           childSchema = this.api.definitions?.[key];
-          if (!childSchema) {
-            throw new Error(`schema ${schema.$ref} not found`);
-          }
           break;
         default:
-          childSchema = this.api.components?.schemas[key];
-          if (!childSchema) {
-            throw new Error(`schema ${schema.$ref} not found`);
-          }
+          childSchema = this.api.components?.schemas?.[key];
+          break;
       }
-      return this.dereferenceSchema(childSchema);
     }
-    return normalizeSchema(schema);
+
+    if (!childSchema) {
+      throw new Error(`schema ${ref} not found`);
+    }
+
+    return this.dereferenceSchemaInDoc(childSchema, doc, docKey, visited);
   }
 
   getSchemaFromResponse(

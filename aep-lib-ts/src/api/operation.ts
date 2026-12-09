@@ -8,7 +8,7 @@ export function operationSchema(): Schema {
   return {
     type: "object",
     "x-aep-proto-message-name": "aep.api.Operation",
-    required: ["name", "done"],
+    required: ["path", "done"],
     properties: {
       path: {
         type: "string",

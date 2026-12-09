@@ -783,7 +783,7 @@ describe("APIClient", () => {
       expect(rt.paths["/users/{user_id}/books:batchGet"]).toBeDefined();
     });
 
-    it("should parse OpenAPI 2.0 (Swagger) definitions", async () => {
+    it("should parse OpenAPI 2.0 (Swagger) definitions and preserve non-resource schemas", async () => {
       const swagger: OpenAPI = {
         swagger: "2.0",
         info: { title: "Legacy API", version: "1.0", description: "" },
@@ -803,6 +803,10 @@ describe("APIClient", () => {
             type: "object",
             properties: { title: { type: "string" } },
           },
+          AuthorMetadata: {
+            type: "object",
+            properties: { bio: { type: "string" } },
+          },
         },
       };
 
@@ -810,7 +814,134 @@ describe("APIClient", () => {
         swagger,
         "https://legacy.example.com",
       );
+      const api = (client as unknown as { api: API }).api;
       expect(client.getResource("book").getMethod).toBeDefined();
+      expect(api.schemas["AuthorMetadata"]).toBeDefined();
+      expect(api.schemas["AuthorMetadata"].properties?.bio.type).toBe("string");
+    });
+
+    it("should resolve shared $ref parameters on standard methods", async () => {
+      const openAPI: OpenAPI = {
+        openapi: "3.1.0",
+        servers: [{ url: "https://api.example.com" }],
+        info: { title: "Shared Params API", version: "1.0.0", description: "" },
+        paths: {
+          "/widgets": {
+            get: {
+              parameters: [
+                { $ref: "#/components/parameters/Filter" },
+                { $ref: "#/components/parameters/OrderBy" },
+                { $ref: "#/components/parameters/Skip" },
+              ],
+              responses: {
+                "200": {
+                  content: {
+                    "application/json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          results: {
+                            type: "array",
+                            items: { $ref: "#/components/schemas/Widget" },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            post: {
+              parameters: [
+                { $ref: "#/components/parameters/Id" },
+                { $ref: "#/components/parameters/RequestId" },
+              ],
+              responses: {
+                "201": {
+                  content: {
+                    "application/json": {
+                      schema: { $ref: "#/components/schemas/Widget" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          "/widgets/{widget_id}": {
+            patch: {
+              parameters: [{ $ref: "#/components/parameters/IfMatch" }],
+              responses: {
+                "200": {
+                  content: {
+                    "application/json": {
+                      schema: { $ref: "#/components/schemas/Widget" },
+                    },
+                  },
+                },
+              },
+            },
+            put: {
+              parameters: [{ $ref: "#/components/parameters/IfMatch" }],
+              responses: {
+                "200": {
+                  content: {
+                    "application/json": {
+                      schema: { $ref: "#/components/schemas/Widget" },
+                    },
+                  },
+                },
+              },
+            },
+            delete: {
+              parameters: [
+                { $ref: "#/components/parameters/Force" },
+                { $ref: "#/components/parameters/IfMatch" },
+              ],
+              responses: {
+                "204": { description: "Deleted" },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Widget: { type: "object" },
+          },
+          parameters: {
+            Filter: { in: "query", name: "filter", schema: { type: "string" } },
+            OrderBy: {
+              in: "query",
+              name: "order_by",
+              schema: { type: "string" },
+            },
+            Skip: { in: "query", name: "skip", schema: { type: "integer" } },
+            Id: { in: "query", name: "id", schema: { type: "string" } },
+            RequestId: {
+              in: "query",
+              name: "request_id",
+              schema: { type: "string" },
+            },
+            Force: { in: "query", name: "force", schema: { type: "boolean" } },
+            IfMatch: {
+              in: "header",
+              name: "If-Match",
+              schema: { type: "string" },
+            },
+          },
+        },
+      };
+
+      const client = await APIClient.fromOpenAPI(openAPI);
+      const widget = client.getResource("widget");
+      expect(widget.listMethod?.supportsFilter).toBe(true);
+      expect(widget.listMethod?.supportsOrderBy).toBe(true);
+      expect(widget.listMethod?.supportsSkip).toBe(true);
+      expect(widget.createMethod?.supportsUserSettableCreate).toBe(true);
+      expect(widget.createMethod?.supportsRequestID).toBe(true);
+      expect(widget.updateMethod?.supportsIfMatch).toBe(true);
+      expect(widget.applyMethod?.supportsIfMatch).toBe(true);
+      expect(widget.deleteMethod?.supportsForce).toBe(true);
+      expect(widget.deleteMethod?.supportsIfMatch).toBe(true);
     });
   });
 });

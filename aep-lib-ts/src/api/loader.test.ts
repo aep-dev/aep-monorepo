@@ -84,6 +84,10 @@ describe("operation helpers", () => {
     );
     const schema = operationSchema();
     expect(schema["x-aep-proto-message-name"]).toBe("aep.api.Operation");
+    expect(schema.required).toEqual(["path", "done"]);
+    for (const reqField of schema.required || []) {
+      expect(schema.properties?.[reqField]).toBeDefined();
+    }
     expect(schema.properties?.done.type).toBe("boolean");
 
     const opRes = operationResourceWithDefaults();
