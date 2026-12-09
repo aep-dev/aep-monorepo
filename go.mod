@@ -25,6 +25,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.1
 	github.com/clipperhouse/uax29/v2 v2.2.0
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
+	github.com/dustin/go-humanize v1.0.1
 	github.com/gertd/go-pluralize v0.2.1
 	github.com/ghodss/yaml v1.0.0
 	github.com/golang/protobuf v1.5.4
@@ -34,6 +35,7 @@ require (
 	github.com/inconshreveable/mousetrap v1.1.0
 	github.com/jarcoal/httpmock v1.4.0
 	github.com/jhump/protoreflect v1.17.0
+	github.com/json-iterator/go v1.1.12
 	github.com/kr/pretty v0.3.1
 	github.com/kr/text v0.2.0
 	github.com/lithammer/dedent v1.1.0
@@ -41,15 +43,20 @@ require (
 	github.com/mattn/go-isatty v0.0.20
 	github.com/mattn/go-runewidth v0.0.19
 	github.com/mattn/go-sqlite3 v1.14.24
+	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd
+	github.com/modern-go/reflect2 v1.0.2
 	github.com/muesli/termenv v0.16.0
 	github.com/ncruces/go-sqlite3 v0.34.0
 	github.com/ncruces/go-sqlite3-wasm/v2 v2.1.35300
 	github.com/ncruces/julianday v1.0.0
+	github.com/nikolalohinski/gonja/v2 v2.10.0
 	github.com/olekukonko/tablewriter v0.0.5
+	github.com/pkg/errors v0.9.1
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2
 	github.com/rivo/uniseg v0.4.7
 	github.com/rogpeppe/go-internal v1.14.1
 	github.com/rs/cors v1.11.1
+	github.com/sirupsen/logrus v1.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/stoewer/go-strcase v1.3.1
