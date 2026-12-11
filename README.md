@@ -9,6 +9,7 @@
 - [aep-lib-go](aep-lib-go): Shared Go core libraries, common types, OpenAPI parsers, and resource schema representations.
 - [aepbase](aepbase): Backend server that exposes AEP-compliant resources defined at runtime, backed by SQLite.
 - [aep-lib-ts](aep-lib-ts): Shared TypeScript core libraries, case conversion utilities, OpenAPI schemas, and API client helpers.
+- [aep-openapi-linter](aep-openapi-linter): Spectral-based linter for checking OpenAPI definitions for compliance with AEPs.
 - [aepc](aepc): Resource-oriented compiler and code generator for AEP services, protocol buffers, and OpenAPI specifications.
 - [aepcli](aepcli): Dynamic command-line interface tool generated from OpenAPI definitions for AEP APIs.
 - [api-linter](api-linter): Protocol buffer linter enforcing AEP design rules and naming standards.
@@ -47,11 +48,13 @@
 - Bazel architecture and migration design document: [DESIGN/2026-09-01-bazel-migration.md](DESIGN/2026-09-01-bazel-migration.md)
 - TypeScript library graft design document: [DESIGN/2026-09-01-aep-lib-ts-grafting.md](DESIGN/2026-09-01-aep-lib-ts-grafting.md)
 - aepbase graft design document: [DESIGN/2026-10-23-aepbase-grafting.md](DESIGN/2026-10-23-aepbase-grafting.md)
+- aep-openapi-linter graft design document: [DESIGN/2026-12-05-aep-openapi-linter-grafting.md](DESIGN/2026-12-05-aep-openapi-linter-grafting.md)
 
 ## License
 
 - The root monorepo, `aep-lib-go`, `aep-lib-ts`, `aepcli`, `aepc`, and `api-linter` are licensed under the [Apache-2.0 License](LICENSE).
 - `aep-e2e-validator` is licensed under the [MIT License](aep-e2e-validator/LICENSE).
+- `aep-openapi-linter` is licensed under the [MIT License](aep-openapi-linter/LICENSE).
 - `aepbase` is licensed under the [MIT License](aepbase/LICENSE).
 
 ## References
