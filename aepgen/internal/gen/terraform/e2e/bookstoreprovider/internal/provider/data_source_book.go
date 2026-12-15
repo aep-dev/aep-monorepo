@@ -149,9 +149,9 @@ func (d *BookDataSource) Read(ctx context.Context, req datasource.ReadRequest, r
 	}
 
 	var zero BookDataSourceModel
-	cfg.Author = stringFromAPI(res.Author, zero.Author, false)
+	cfg.Author = stringFromAPI(res.Author, zero.Author, true)
 	cfg.CreateTime = stringFromAPI(res.CreateTime, zero.CreateTime, true)
-	cfg.Title = stringFromAPI(res.Title, zero.Title, false)
+	cfg.Title = stringFromAPI(res.Title, zero.Title, true)
 	cfg.UpdateTime = stringFromAPI(res.UpdateTime, zero.UpdateTime, true)
 	if resp.Diagnostics.HasError() {
 		return

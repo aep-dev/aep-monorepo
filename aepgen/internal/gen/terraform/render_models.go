@@ -147,9 +147,18 @@ func isNestedTFKind(k tfAttrKind) bool {
 
 // sdkToTFExpr returns a Go expression converting an SDK value (`sdkExpr`) into the
 // corresponding Terraform model field type, preserving nullness relative to `priorExpr`.
-func sdkToTFExpr(f *model.Field, sdkExpr, priorExpr string, typesByName map[string]*model.NamedType) string {
+// readOnlyExpr is a Go bool expression ("true", "false", or "readOnly") indicating
+// whether all fields should be treated as read-only (for example in data sources).
+func sdkToTFExpr(f *model.Field, sdkExpr, priorExpr, readOnlyExpr string, typesByName map[string]*model.NamedType) string {
 	info := resolveTFType(f.Type, typesByName)
-	readOnlyArg := fmt.Sprintf("%t", f.ReadOnly)
+	readOnlyArg := readOnlyExpr
+	if f.ReadOnly || readOnlyArg == "" {
+		if f.ReadOnly {
+			readOnlyArg = "true"
+		} else {
+			readOnlyArg = "false"
+		}
+	}
 
 	switch info.kind {
 	case tfKindString:
@@ -178,11 +187,11 @@ func sdkToTFExpr(f *model.Field, sdkExpr, priorExpr string, typesByName map[stri
 		}
 		return fmt.Sprintf("marshalJSONField(%s, diags)", sdkExpr)
 	case tfKindSingleNested:
-		return fmt.Sprintf("%sFromSDK(ctx, %s, %s, diags)", lowerFirst(info.nestedType.Name), sdkExpr, priorExpr)
+		return fmt.Sprintf("%sFromSDK(ctx, %s, %s, %s, diags)", lowerFirst(info.nestedType.Name), sdkExpr, priorExpr, readOnlyArg)
 	case tfKindListNested, tfKindSetNested:
-		return fmt.Sprintf("%sSliceFromSDK(ctx, %s, %s, diags)", lowerFirst(info.nestedType.Name), sdkExpr, priorExpr)
+		return fmt.Sprintf("%sSliceFromSDK(ctx, %s, %s, %s, diags)", lowerFirst(info.nestedType.Name), sdkExpr, priorExpr, readOnlyArg)
 	case tfKindMapNested:
-		return fmt.Sprintf("%sMapFromSDK(ctx, %s, %s, diags)", lowerFirst(info.nestedType.Name), sdkExpr, priorExpr)
+		return fmt.Sprintf("%sMapFromSDK(ctx, %s, %s, %s, diags)", lowerFirst(info.nestedType.Name), sdkExpr, priorExpr, readOnlyArg)
 	case tfKindListPrimitive:
 		switch resolveTFType(f.Type.Elem, typesByName).kind {
 		case tfKindString:
@@ -379,7 +388,7 @@ func buildNestedModelsView(sdkImport string, spec *model.Spec, typesByName map[s
 				doc = fmt.Sprintf("%s maps the %q property.", fname, f.JSONName)
 			}
 			toSDK := tfToSDKValueExpr(f, "m."+fname, false, typesByName)
-			fromSDK := sdkToTFExpr(f, "v."+fname, "p."+fname, typesByName)
+			fromSDK := sdkToTFExpr(f, "v."+fname, "p."+fname, "readOnly", typesByName)
 			if strings.Contains(toSDK, "json.RawMessage") || strings.Contains(fromSDK, "json.RawMessage") {
 				view.NeedsJSONPkg = true
 			}

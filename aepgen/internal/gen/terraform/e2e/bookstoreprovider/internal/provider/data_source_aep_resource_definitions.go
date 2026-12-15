@@ -185,14 +185,14 @@ func (d *AepResourceDefinitionsDataSource) Read(ctx context.Context, req datasou
 			}
 
 			item.CreateTime = stringFromAPI(res.CreateTime, zero.CreateTime, true)
-			item.Description = stringFromAPI(res.Description, zero.Description, false)
+			item.Description = stringFromAPI(res.Description, zero.Description, true)
 			item.Examples = rawToNormalizedJSON(res.Examples)
 			item.Parents = stringBasedSliceToList(ctx, res.Parents, zero.Parents, diags)
-			item.Plural = stringFromAPI(res.Plural, zero.Plural, false)
+			item.Plural = stringFromAPI(res.Plural, zero.Plural, true)
 			item.Schema = rawToNormalizedJSON(res.Schema)
-			item.Singular = stringFromAPI(res.Singular, zero.Singular, false)
+			item.Singular = stringFromAPI(res.Singular, zero.Singular, true)
 			item.UpdateTime = stringFromAPI(res.UpdateTime, zero.UpdateTime, true)
-			item.UserSettableCreate = boolFromAPI(res.UserSettableCreate, zero.UserSettableCreate, false)
+			item.UserSettableCreate = boolFromAPI(res.UserSettableCreate, zero.UserSettableCreate, true)
 			results = append(results, item)
 		}
 	}

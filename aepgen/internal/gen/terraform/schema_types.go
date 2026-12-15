@@ -3,6 +3,7 @@ package terraform
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -523,9 +524,11 @@ func renderValidators(f *model.Field, kind tfAttrKind, typesByName map[string]*m
 				parts = append(parts, fmt.Sprintf("stringvalidator.LengthAtMost(%d)", *v.MaxLength))
 			}
 			if v.Pattern != "" {
-				im.stringVal = true
-				im.regexpPkg = true
-				parts = append(parts, fmt.Sprintf("stringvalidator.RegexMatches(regexp.MustCompile(%q), \"must match pattern %s\")", v.Pattern, escapeDoc(v.Pattern)))
+				if _, err := regexp.Compile(v.Pattern); err == nil {
+					im.stringVal = true
+					im.regexpPkg = true
+					parts = append(parts, fmt.Sprintf("stringvalidator.RegexMatches(regexp.MustCompile(%q), %q)", v.Pattern, "must match pattern "+v.Pattern))
+				}
 			}
 		}
 		if len(parts) > 0 {
@@ -534,8 +537,8 @@ func renderValidators(f *model.Field, kind tfAttrKind, typesByName map[string]*m
 		}
 	case tfKindInt64:
 		var parts []string
-		if v != nil {
-			var intEnums []string
+		var intEnums []string
+		if v != nil && len(v.Enum) > 0 {
 			for _, raw := range v.Enum {
 				switch n := raw.(type) {
 				case float64:
@@ -544,12 +547,31 @@ func renderValidators(f *model.Field, kind tfAttrKind, typesByName map[string]*m
 					intEnums = append(intEnums, strconv.Itoa(n))
 				case int64:
 					intEnums = append(intEnums, strconv.FormatInt(n, 10))
+				case int32:
+					intEnums = append(intEnums, strconv.FormatInt(int64(n), 10))
 				}
 			}
-			if len(intEnums) > 0 {
-				im.int64Val = true
-				parts = append(parts, fmt.Sprintf("int64validator.OneOf(%s)", strings.Join(intEnums, ", ")))
+		} else if f.Type != nil && f.Type.Kind == model.TypeEnum {
+			if nt := typesByName[f.Type.RefName]; nt != nil && (nt.EnumType == model.TypeInt64 || nt.EnumType == model.TypeInt32) {
+				for _, ev := range nt.EnumValues {
+					switch n := ev.Value.(type) {
+					case float64:
+						intEnums = append(intEnums, strconv.FormatInt(int64(n), 10))
+					case int:
+						intEnums = append(intEnums, strconv.Itoa(n))
+					case int64:
+						intEnums = append(intEnums, strconv.FormatInt(n, 10))
+					case int32:
+						intEnums = append(intEnums, strconv.FormatInt(int64(n), 10))
+					}
+				}
 			}
+		}
+		if len(intEnums) > 0 {
+			im.int64Val = true
+			parts = append(parts, fmt.Sprintf("int64validator.OneOf(%s)", strings.Join(intEnums, ", ")))
+		}
+		if v != nil {
 			if v.Minimum != nil && v.Maximum != nil {
 				im.int64Val = true
 				parts = append(parts, fmt.Sprintf("int64validator.Between(%d, %d)", int64(*v.Minimum), int64(*v.Maximum)))
@@ -605,10 +627,4 @@ func renderValidators(f *model.Field, kind tfAttrKind, typesByName map[string]*m
 		}
 	}
 	return ""
-}
-
-func escapeDoc(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `"`, `\"`)
-	return s
 }

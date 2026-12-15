@@ -136,7 +136,7 @@ func buildSingularDataSourceView(providerName, sdkImport string, r *model.Resour
 		modelFields = append(modelFields, modelFieldView{FieldName: fb.tfFieldName, GoType: fb.tfInfo.goType, Tag: fb.field.SnakeName, Doc: doc})
 		readAssigns = append(readAssigns, readAssignView{
 			TFField: fb.tfFieldName,
-			Expr:    sdkToTFExpr(fb.field, "res."+fb.sdkRead, "zero."+fb.tfFieldName, typesByName),
+			Expr:    sdkToTFExpr(fb.field, "res."+fb.sdkRead, "zero."+fb.tfFieldName, "true", typesByName),
 		})
 	}
 
@@ -263,7 +263,7 @@ func buildCollectionDataSourceView(providerName, sdkImport string, r *model.Reso
 		itemFields = append(itemFields, modelFieldView{FieldName: fb.tfFieldName, GoType: fb.tfInfo.goType, Tag: fb.field.SnakeName, Doc: doc})
 		readAssigns = append(readAssigns, readAssignView{
 			TFField: fb.tfFieldName,
-			Expr:    sdkToTFExpr(fb.field, "res."+fb.sdkRead, "zero."+fb.tfFieldName, typesByName),
+			Expr:    sdkToTFExpr(fb.field, "res."+fb.sdkRead, "zero."+fb.tfFieldName, "true", typesByName),
 		})
 	}
 

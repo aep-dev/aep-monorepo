@@ -178,14 +178,14 @@ func (d *AepResourceDefinitionDataSource) Read(ctx context.Context, req datasour
 
 	var zero AepResourceDefinitionDataSourceModel
 	cfg.CreateTime = stringFromAPI(res.CreateTime, zero.CreateTime, true)
-	cfg.Description = stringFromAPI(res.Description, zero.Description, false)
+	cfg.Description = stringFromAPI(res.Description, zero.Description, true)
 	cfg.Examples = rawToNormalizedJSON(res.Examples)
 	cfg.Parents = stringBasedSliceToList(ctx, res.Parents, zero.Parents, diags)
-	cfg.Plural = stringFromAPI(res.Plural, zero.Plural, false)
+	cfg.Plural = stringFromAPI(res.Plural, zero.Plural, true)
 	cfg.Schema = rawToNormalizedJSON(res.Schema)
-	cfg.Singular = stringFromAPI(res.Singular, zero.Singular, false)
+	cfg.Singular = stringFromAPI(res.Singular, zero.Singular, true)
 	cfg.UpdateTime = stringFromAPI(res.UpdateTime, zero.UpdateTime, true)
-	cfg.UserSettableCreate = boolFromAPI(res.UserSettableCreate, zero.UserSettableCreate, false)
+	cfg.UserSettableCreate = boolFromAPI(res.UserSettableCreate, zero.UserSettableCreate, true)
 	if resp.Diagnostics.HasError() {
 		return
 	}

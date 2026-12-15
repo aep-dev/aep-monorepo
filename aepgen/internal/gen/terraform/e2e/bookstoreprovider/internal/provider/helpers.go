@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"reflect"
 	"strings"
 
 	sdk "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/sdk"
@@ -187,6 +188,42 @@ func marshalJSONField(v any, diags *diag.Diagnostics) jsontypes.Normalized {
 	return rawToNormalizedJSON(raw)
 }
 
+// normalizedJSONEqual reports whether two jsontypes.Normalized values are
+// equal, treating two known non-null values as equal when they are
+// semantically equivalent JSON (ignoring key order and whitespace).
+func normalizedJSONEqual(ctx context.Context, a, b jsontypes.Normalized, diags *diag.Diagnostics) bool {
+	if a.IsNull() || a.IsUnknown() || b.IsNull() || b.IsUnknown() {
+		return a.Equal(b)
+	}
+	eq, d := a.StringSemanticEquals(ctx, b)
+	diags.Append(d...)
+	return eq
+}
+
+// nestedSetEqual compares two unordered slices of nested Terraform models using
+// multiset matching so element reordering does not trigger spurious Update
+// PATCH requests on SetNestedAttribute fields.
+func nestedSetEqual[T any](a, b []T) bool {
+	if (a == nil) != (b == nil) || len(a) != len(b) {
+		return false
+	}
+	matched := make([]bool, len(b))
+	for i := range a {
+		found := false
+		for j := range b {
+			if !matched[j] && reflect.DeepEqual(a[i], b[j]) {
+				matched[j] = true
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
 func listToStringBasedSlice[T ~string](ctx context.Context, l types.List, diags *diag.Diagnostics) []T {
 	if l.IsNull() || l.IsUnknown() {
 		return nil
@@ -202,6 +239,9 @@ func listToStringBasedSlice[T ~string](ctx context.Context, l types.List, diags 
 
 func stringBasedSliceToList[T ~string](ctx context.Context, in []T, prior types.List, diags *diag.Diagnostics) types.List {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.ListNull(types.StringType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			l, d := types.ListValueFrom(ctx, types.StringType, []string{})
 			diags.Append(d...)
@@ -235,6 +275,9 @@ func setToStringBasedSlice[T ~string](ctx context.Context, s types.Set, diags *d
 
 func stringBasedSliceToSet[T ~string](ctx context.Context, in []T, prior types.Set, diags *diag.Diagnostics) types.Set {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.SetNull(types.StringType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			s, d := types.SetValueFrom(ctx, types.StringType, []string{})
 			diags.Append(d...)
@@ -268,6 +311,9 @@ func listToIntBasedSlice[T ~int32 | ~int64](ctx context.Context, l types.List, d
 
 func intBasedSliceToList[T ~int32 | ~int64](ctx context.Context, in []T, prior types.List, diags *diag.Diagnostics) types.List {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.ListNull(types.Int64Type)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			l, d := types.ListValueFrom(ctx, types.Int64Type, []int64{})
 			diags.Append(d...)
@@ -301,6 +347,9 @@ func setToIntBasedSlice[T ~int32 | ~int64](ctx context.Context, s types.Set, dia
 
 func intBasedSliceToSet[T ~int32 | ~int64](ctx context.Context, in []T, prior types.Set, diags *diag.Diagnostics) types.Set {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.SetNull(types.Int64Type)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			s, d := types.SetValueFrom(ctx, types.Int64Type, []int64{})
 			diags.Append(d...)
@@ -330,6 +379,9 @@ func listToBoolSlice(ctx context.Context, l types.List, diags *diag.Diagnostics)
 
 func boolSliceToList(ctx context.Context, in []bool, prior types.List, diags *diag.Diagnostics) types.List {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.ListNull(types.BoolType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			l, d := types.ListValueFrom(ctx, types.BoolType, []bool{})
 			diags.Append(d...)
@@ -355,6 +407,9 @@ func setToBoolSlice(ctx context.Context, s types.Set, diags *diag.Diagnostics) [
 
 func boolSliceToSet(ctx context.Context, in []bool, prior types.Set, diags *diag.Diagnostics) types.Set {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.SetNull(types.BoolType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			s, d := types.SetValueFrom(ctx, types.BoolType, []bool{})
 			diags.Append(d...)
@@ -384,6 +439,9 @@ func listToFloatBasedSlice[T ~float32 | ~float64](ctx context.Context, l types.L
 
 func floatBasedSliceToList[T ~float32 | ~float64](ctx context.Context, in []T, prior types.List, diags *diag.Diagnostics) types.List {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.ListNull(types.NumberType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			l, d := types.ListValueFrom(ctx, types.NumberType, []types.Number{})
 			diags.Append(d...)
@@ -417,6 +475,9 @@ func setToFloatBasedSlice[T ~float32 | ~float64](ctx context.Context, s types.Se
 
 func floatBasedSliceToSet[T ~float32 | ~float64](ctx context.Context, in []T, prior types.Set, diags *diag.Diagnostics) types.Set {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.SetNull(types.NumberType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			s, d := types.SetValueFrom(ctx, types.NumberType, []types.Number{})
 			diags.Append(d...)
@@ -450,6 +511,9 @@ func mapToStringBasedMap[T ~string](ctx context.Context, m types.Map, diags *dia
 
 func stringBasedMapToTFMap[T ~string](ctx context.Context, in map[string]T, prior types.Map, diags *diag.Diagnostics) types.Map {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.MapNull(types.StringType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			m, d := types.MapValueFrom(ctx, types.StringType, map[string]string{})
 			diags.Append(d...)
@@ -483,6 +547,9 @@ func mapToIntBasedMap[T ~int32 | ~int64](ctx context.Context, m types.Map, diags
 
 func intBasedMapToTFMap[T ~int32 | ~int64](ctx context.Context, in map[string]T, prior types.Map, diags *diag.Diagnostics) types.Map {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.MapNull(types.Int64Type)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			m, d := types.MapValueFrom(ctx, types.Int64Type, map[string]int64{})
 			diags.Append(d...)
@@ -512,6 +579,9 @@ func mapToBoolMap(ctx context.Context, m types.Map, diags *diag.Diagnostics) map
 
 func boolMapToTFMap(ctx context.Context, in map[string]bool, prior types.Map, diags *diag.Diagnostics) types.Map {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.MapNull(types.BoolType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			m, d := types.MapValueFrom(ctx, types.BoolType, map[string]bool{})
 			diags.Append(d...)
@@ -541,6 +611,9 @@ func mapToFloatBasedMap[T ~float32 | ~float64](ctx context.Context, m types.Map,
 
 func floatBasedMapToTFMap[T ~float32 | ~float64](ctx context.Context, in map[string]T, prior types.Map, diags *diag.Diagnostics) types.Map {
 	if len(in) == 0 {
+		if prior.IsNull() {
+			return types.MapNull(types.NumberType)
+		}
 		if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
 			m, d := types.MapValueFrom(ctx, types.NumberType, map[string]types.Number{})
 			diags.Append(d...)

@@ -457,3 +457,159 @@ func TestTerraformGeneratorDeterminism(t *testing.T) {
 		assert.Equal(t, string(run1[i].Content), string(run2[i].Content))
 	}
 }
+
+func TestTerraformGeneratorEdgeCaseFixes(t *testing.T) {
+	itemType := &model.NamedType{
+		Name: "RuleItem",
+		Kind: model.NamedTypeObject,
+		Fields: []*model.Field{
+			{
+				JSONName: "key", SnakeName: "key", PascalName: "Key",
+				Type: &model.TypeRef{Kind: model.TypeString},
+			},
+			{
+				JSONName: "weight", SnakeName: "weight", PascalName: "Weight",
+				Type: &model.TypeRef{Kind: model.TypeInt64},
+			},
+		},
+	}
+	priorityEnum := &model.NamedType{
+		Name:     "PriorityLevel",
+		Kind:     model.NamedTypeEnum,
+		EnumType: model.TypeInt64,
+		EnumValues: []model.EnumValue{
+			{Name: "PriorityLevelLow", Value: int64(1)},
+			{Name: "PriorityLevelMedium", Value: int64(2)},
+			{Name: "PriorityLevelHigh", Value: int64(3)},
+		},
+	}
+
+	enabledField := &model.Field{
+		JSONName: "enabled", SnakeName: "enabled", PascalName: "Enabled",
+		Type: &model.TypeRef{Kind: model.TypeBool},
+	}
+	countField := &model.Field{
+		JSONName: "count", SnakeName: "count", PascalName: "Count",
+		Type: &model.TypeRef{Kind: model.TypeInt64},
+	}
+	ratioField := &model.Field{
+		JSONName: "ratio", SnakeName: "ratio", PascalName: "Ratio",
+		Type: &model.TypeRef{Kind: model.TypeFloat64},
+	}
+	priorityField := &model.Field{
+		JSONName: "priority", SnakeName: "priority", PascalName: "Priority",
+		Type: &model.TypeRef{Kind: model.TypeEnum, RefName: "PriorityLevel"},
+	}
+	ecmaPatternField := &model.Field{
+		JSONName: "username", SnakeName: "username", PascalName: "Username",
+		Type:       &model.TypeRef{Kind: model.TypeString},
+		Validation: &model.Validation{Pattern: `^(?!admin)[a-z0-9_]+$`},
+	}
+	re2PatternField := &model.Field{
+		JSONName: "code", SnakeName: "code", PascalName: "Code",
+		Type:       &model.TypeRef{Kind: model.TypeString},
+		Validation: &model.Validation{Pattern: "^[A-Z]{3}\n[0-9]{2}$"},
+	}
+	rulesSetField := &model.Field{
+		JSONName: "rules", SnakeName: "rules", PascalName: "Rules",
+		Type: &model.TypeRef{
+			Kind:        model.TypeArray,
+			UniqueItems: true,
+			Elem:        &model.TypeRef{Kind: model.TypeObject, RefName: "RuleItem"},
+		},
+	}
+	configJSONField := &model.Field{
+		JSONName: "config", SnakeName: "config", PascalName: "Config",
+		Type: &model.TypeRef{Kind: model.TypeAny},
+	}
+
+	fields := []*model.Field{
+		enabledField, countField, ratioField, priorityField,
+		ecmaPatternField, re2PatternField, rulesSetField, configJSONField,
+	}
+
+	spec := &model.Spec{
+		Name:      "edge.example.com",
+		ServerURL: "https://edge.example.com",
+		Types:     []*model.NamedType{itemType, priorityEnum},
+		Resources: []*model.Resource{
+			{
+				Singular:       "policy",
+				Plural:         "policies",
+				PascalSingular: "Policy",
+				PascalPlural:   "Policies",
+				SnakeSingular:  "policy",
+				SnakePlural:    "policies",
+				Patterns: []model.Pattern{
+					{
+						Template:          "policies/{policy_id}",
+						Segments:          []string{"policies", "{policy_id}"},
+						CollectionSegment: "policies",
+						IDParam:           &model.PathParam{RawName: "policy_id", SnakeName: "policy_id", CamelName: "policyId", PascalName: "PolicyID"},
+					},
+				},
+				Fields:       fields,
+				ReadFields:   fields,
+				CreateFields: fields,
+				UpdateFields: fields,
+				Methods: model.ResourceMethods{
+					Create: &model.CreateMethod{SupportsUserSettableID: true},
+					Get:    &model.GetMethod{},
+					List:   &model.ListMethod{HasUnreachable: true},
+					Update: &model.UpdateMethod{},
+					Delete: &model.DeleteMethod{},
+				},
+			},
+		},
+	}
+
+	files, err := terraform.Generator{}.Generate(spec, gen.Options{
+		Module:   "github.com/acme/terraform-provider-edge",
+		Provider: "edge",
+	})
+	require.NoError(t, err)
+	byPath := filesByPath(files)
+
+	// 1. Empty collection vs null helpers in helpers.go and models_nested.go.
+	helpers := byPath["internal/provider/helpers.go"]
+	assert.Contains(t, helpers, "if prior.IsNull() {\n\t\t\treturn types.ListNull(types.StringType)")
+	assert.Contains(t, helpers, "if prior.IsNull() {\n\t\t\treturn types.SetNull(types.Int64Type)")
+	assert.Contains(t, helpers, "if prior.IsNull() {\n\t\t\treturn types.MapNull(types.NumberType)")
+	assert.Contains(t, helpers, "func nestedSetEqual[T any](a, b []T) bool")
+	assert.Contains(t, helpers, "func normalizedJSONEqual(ctx context.Context, a, b jsontypes.Normalized, diags *diag.Diagnostics) bool")
+
+	nested := byPath["internal/provider/models_nested.go"]
+	assert.Contains(t, nested, "func ruleItemFromSDK(ctx context.Context, v *sdk.RuleItem, prior *RuleItemTFModel, readOnly bool, diags *diag.Diagnostics)")
+	assert.Contains(t, nested, "if prior == nil {\n\t\t\treturn nil\n\t\t}")
+	assert.Contains(t, nested, "int64FromAPI(v.Weight, p.Weight, readOnly)")
+
+	// 2. Data sources pass readOnly = true so 0 / 0.0 / false are preserved rather than turned into null.
+	dsSingular := byPath["internal/provider/data_source_policy.go"]
+	assert.Contains(t, dsSingular, "boolFromAPI(res.Enabled, zero.Enabled, true)")
+	assert.Contains(t, dsSingular, "int64FromAPI(res.Count, zero.Count, true)")
+	assert.Contains(t, dsSingular, "float64FromAPI(res.Ratio, zero.Ratio, true)")
+	assert.Contains(t, dsSingular, "ruleItemSliceFromSDK(ctx, res.Rules, zero.Rules, true, diags)")
+
+	dsColl := byPath["internal/provider/data_source_policies.go"]
+	assert.Contains(t, dsColl, "boolFromAPI(res.Enabled, zero.Enabled, true)")
+	assert.Contains(t, dsColl, "int64FromAPI(res.Count, zero.Count, true)")
+	assert.Contains(t, dsColl, "float64FromAPI(res.Ratio, zero.Ratio, true)")
+	assert.Contains(t, dsColl, "ruleItemSliceFromSDK(ctx, res.Rules, zero.Rules, true, diags)")
+	assert.Contains(t, dsColl, "ul, ud := types.ListValueFrom(ctx, types.StringType, unreachable)")
+
+	// 3. SetNestedAttribute uses order-insensitive nestedSetEqual (and does not import reflect unnecessarily),
+	// and jsontypes.Normalized uses semantic normalizedJSONEqual in Update.
+	res := byPath["internal/provider/resource_policy.go"]
+	assert.Contains(t, res, "if !nestedSetEqual(plan.Rules, state.Rules)")
+	assert.NotContains(t, res, `"reflect"`)
+	assert.Contains(t, res, "if !normalizedJSONEqual(ctx, plan.Config, state.Config, diags)")
+	assert.Contains(t, res, "ruleItemSliceFromSDK(ctx, res.Rules, prior.Rules, false, diags)")
+
+	// 4. ECMA-262 lookahead pattern is safely skipped while valid RE2 pattern is properly quoted with %q.
+	assert.NotContains(t, res, `(?!)`)
+	assert.NotContains(t, res, `^(?!admin)`)
+	assert.Contains(t, res, `stringvalidator.RegexMatches(regexp.MustCompile("^[A-Z]{3}\n[0-9]{2}$"), "must match pattern ^[A-Z]{3}\n[0-9]{2}$")`)
+
+	// 5. Named int64 enum falls back to int64validator.OneOf even when Validation.Enum is empty.
+	assert.Contains(t, res, "int64validator.OneOf(1, 2, 3)")
+}

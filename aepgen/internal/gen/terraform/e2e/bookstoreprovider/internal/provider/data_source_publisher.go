@@ -139,8 +139,8 @@ func (d *PublisherDataSource) Read(ctx context.Context, req datasource.ReadReque
 
 	var zero PublisherDataSourceModel
 	cfg.CreateTime = stringFromAPI(res.CreateTime, zero.CreateTime, true)
-	cfg.Location = stringFromAPI(res.Location, zero.Location, false)
-	cfg.Name = stringFromAPI(res.Name, zero.Name, false)
+	cfg.Location = stringFromAPI(res.Location, zero.Location, true)
+	cfg.Name = stringFromAPI(res.Name, zero.Name, true)
 	cfg.UpdateTime = stringFromAPI(res.UpdateTime, zero.UpdateTime, true)
 	if resp.Diagnostics.HasError() {
 		return

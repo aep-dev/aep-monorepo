@@ -133,7 +133,9 @@ func (d *{{ DataSourceType }}) Read(ctx context.Context, req datasource.ReadRequ
 	if unreachable == nil {
 		unreachable = []string{}
 	}
-	cfg.Unreachable = stringBasedSliceToList(ctx, unreachable, types.ListNull(types.StringType), diags)
+	ul, ud := types.ListValueFrom(ctx, types.StringType, unreachable)
+	diags.Append(ud...)
+	cfg.Unreachable = ul
 {% endif %}
 	if resp.Diagnostics.HasError() {
 		return

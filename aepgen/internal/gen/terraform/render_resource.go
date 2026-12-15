@@ -59,6 +59,8 @@ type updateDiffView struct {
 	OptInnerType string
 	SetExpr      string
 	IsNested     bool
+	IsNestedSet  bool
+	IsJSON       bool
 }
 
 type pathParamHydrationView struct {
@@ -398,7 +400,8 @@ func buildResourceView(providerName, sdkImport string, r *model.Resource, typesB
 				needsJSON = true
 			}
 			nested := isNestedTFKind(fb.tfInfo.kind)
-			if nested {
+			nestedSet := fb.tfInfo.kind == tfKindSetNested
+			if nested && !nestedSet {
 				needsReflect = true
 			}
 			updateDiffs = append(updateDiffs, updateDiffView{
@@ -407,6 +410,8 @@ func buildResourceView(providerName, sdkImport string, r *model.Resource, typesB
 				OptInnerType: optInner,
 				SetExpr:      setExpr,
 				IsNested:     nested,
+				IsNestedSet:  nestedSet,
+				IsJSON:       fb.tfInfo.kind == tfKindJSON,
 			})
 		}
 	}
@@ -416,7 +421,7 @@ func buildResourceView(providerName, sdkImport string, r *model.Resource, typesB
 		if fb.field.WriteOnly || fb.sdkRead == "" {
 			continue
 		}
-		expr := sdkToTFExpr(fb.field, "res."+fb.sdkRead, "prior."+fb.tfFieldName, typesByName)
+		expr := sdkToTFExpr(fb.field, "res."+fb.sdkRead, "prior."+fb.tfFieldName, "false", typesByName)
 		if strings.Contains(expr, "json.RawMessage") {
 			needsJSON = true
 		}

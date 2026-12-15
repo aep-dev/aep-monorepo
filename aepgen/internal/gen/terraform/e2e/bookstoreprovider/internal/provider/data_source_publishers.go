@@ -166,8 +166,8 @@ func (d *PublishersDataSource) Read(ctx context.Context, req datasource.ReadRequ
 			}
 
 			item.CreateTime = stringFromAPI(res.CreateTime, zero.CreateTime, true)
-			item.Location = stringFromAPI(res.Location, zero.Location, false)
-			item.Name = stringFromAPI(res.Name, zero.Name, false)
+			item.Location = stringFromAPI(res.Location, zero.Location, true)
+			item.Name = stringFromAPI(res.Name, zero.Name, true)
 			item.UpdateTime = stringFromAPI(res.UpdateTime, zero.UpdateTime, true)
 			results = append(results, item)
 		}

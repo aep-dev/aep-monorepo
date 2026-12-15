@@ -182,9 +182,9 @@ func (d *BooksDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 				}
 			}
 
-			item.Author = stringFromAPI(res.Author, zero.Author, false)
+			item.Author = stringFromAPI(res.Author, zero.Author, true)
 			item.CreateTime = stringFromAPI(res.CreateTime, zero.CreateTime, true)
-			item.Title = stringFromAPI(res.Title, zero.Title, false)
+			item.Title = stringFromAPI(res.Title, zero.Title, true)
 			item.UpdateTime = stringFromAPI(res.UpdateTime, zero.UpdateTime, true)
 			results = append(results, item)
 		}

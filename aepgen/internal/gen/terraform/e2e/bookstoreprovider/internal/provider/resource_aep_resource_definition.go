@@ -213,7 +213,7 @@ func (r *AepResourceDefinitionResource) Update(ctx context.Context, req resource
 			changed = true
 		}
 	}
-	if !plan.Examples.Equal(state.Examples) {
+	if !normalizedJSONEqual(ctx, plan.Examples, state.Examples, diags) {
 		if plan.Examples.IsNull() {
 			patch.Examples = sdk.Null[json.RawMessage]()
 			changed = true
@@ -240,7 +240,7 @@ func (r *AepResourceDefinitionResource) Update(ctx context.Context, req resource
 			changed = true
 		}
 	}
-	if !plan.Schema.Equal(state.Schema) {
+	if !normalizedJSONEqual(ctx, plan.Schema, state.Schema, diags) {
 		if plan.Schema.IsNull() {
 			patch.Schema = sdk.Null[json.RawMessage]()
 			changed = true

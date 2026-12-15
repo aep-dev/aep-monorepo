@@ -201,7 +201,16 @@ func (r *{{ ResourceType }}) Update(ctx context.Context, req resource.UpdateRequ
 	patch := &sdk.Update{{ PascalSingular }}Input{}
 	changed := false
 {% for u in UpdateDiffs %}
-{% if u.IsNested %}
+{% if u.IsNestedSet %}
+	if !nestedSetEqual(plan.{{ u.TFField }}, state.{{ u.TFField }}) {
+		if plan.{{ u.TFField }} == nil {
+			patch.{{ u.SDKField }} = sdk.Null[{{ u.OptInnerType }}]()
+		} else {
+			patch.{{ u.SDKField }} = sdk.Set({{ u.SetExpr }})
+		}
+		changed = true
+	}
+{% elif u.IsNested %}
 	if !reflect.DeepEqual(plan.{{ u.TFField }}, state.{{ u.TFField }}) {
 		if plan.{{ u.TFField }} == nil {
 			patch.{{ u.SDKField }} = sdk.Null[{{ u.OptInnerType }}]()
@@ -209,6 +218,16 @@ func (r *{{ ResourceType }}) Update(ctx context.Context, req resource.UpdateRequ
 			patch.{{ u.SDKField }} = sdk.Set({{ u.SetExpr }})
 		}
 		changed = true
+	}
+{% elif u.IsJSON %}
+	if !normalizedJSONEqual(ctx, plan.{{ u.TFField }}, state.{{ u.TFField }}, diags) {
+		if plan.{{ u.TFField }}.IsNull() {
+			patch.{{ u.SDKField }} = sdk.Null[{{ u.OptInnerType }}]()
+			changed = true
+		} else if !plan.{{ u.TFField }}.IsUnknown() {
+			patch.{{ u.SDKField }} = sdk.Set({{ u.SetExpr }})
+			changed = true
+		}
 	}
 {% else %}
 	if !plan.{{ u.TFField }}.Equal(state.{{ u.TFField }}) {

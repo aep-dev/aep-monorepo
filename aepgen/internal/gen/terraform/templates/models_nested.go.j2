@@ -48,7 +48,7 @@ func {{ m.FnPrefix }}ToSDK(ctx context.Context, m *{{ m.TFStructName }}, diags *
 	return out
 }
 
-func {{ m.FnPrefix }}FromSDK(ctx context.Context, v *sdk.{{ m.SDKName }}, prior *{{ m.TFStructName }}, diags *diag.Diagnostics) *{{ m.TFStructName }} {
+func {{ m.FnPrefix }}FromSDK(ctx context.Context, v *sdk.{{ m.SDKName }}, prior *{{ m.TFStructName }}, readOnly bool, diags *diag.Diagnostics) *{{ m.TFStructName }} {
 	if v == nil {
 		return nil
 	}
@@ -80,9 +80,12 @@ func {{ m.FnPrefix }}SliceToSDK(ctx context.Context, in []{{ m.TFStructName }}, 
 	return out
 }
 
-func {{ m.FnPrefix }}SliceFromSDK(ctx context.Context, in []sdk.{{ m.SDKName }}, prior []{{ m.TFStructName }}, diags *diag.Diagnostics) []{{ m.TFStructName }} {
+func {{ m.FnPrefix }}SliceFromSDK(ctx context.Context, in []sdk.{{ m.SDKName }}, prior []{{ m.TFStructName }}, readOnly bool, diags *diag.Diagnostics) []{{ m.TFStructName }} {
 	if len(in) == 0 {
-		if prior != nil && len(prior) == 0 {
+		if prior == nil {
+			return nil
+		}
+		if len(prior) == 0 {
 			return []{{ m.TFStructName }}{}
 		}
 		if in == nil {
@@ -95,7 +98,7 @@ func {{ m.FnPrefix }}SliceFromSDK(ctx context.Context, in []sdk.{{ m.SDKName }},
 		if i < len(prior) {
 			p = &prior[i]
 		}
-		if conv := {{ m.FnPrefix }}FromSDK(ctx, &in[i], p, diags); conv != nil {
+		if conv := {{ m.FnPrefix }}FromSDK(ctx, &in[i], p, readOnly, diags); conv != nil {
 			out = append(out, *conv)
 		}
 	}
@@ -116,9 +119,12 @@ func {{ m.FnPrefix }}MapToSDK(ctx context.Context, in map[string]{{ m.TFStructNa
 	return out
 }
 
-func {{ m.FnPrefix }}MapFromSDK(ctx context.Context, in map[string]sdk.{{ m.SDKName }}, prior map[string]{{ m.TFStructName }}, diags *diag.Diagnostics) map[string]{{ m.TFStructName }} {
+func {{ m.FnPrefix }}MapFromSDK(ctx context.Context, in map[string]sdk.{{ m.SDKName }}, prior map[string]{{ m.TFStructName }}, readOnly bool, diags *diag.Diagnostics) map[string]{{ m.TFStructName }} {
 	if len(in) == 0 {
-		if prior != nil && len(prior) == 0 {
+		if prior == nil {
+			return nil
+		}
+		if len(prior) == 0 {
 			return map[string]{{ m.TFStructName }}{}
 		}
 		if in == nil {
@@ -132,7 +138,7 @@ func {{ m.FnPrefix }}MapFromSDK(ctx context.Context, in map[string]sdk.{{ m.SDKN
 		if pv, ok := prior[k]; ok {
 			p = &pv
 		}
-		if conv := {{ m.FnPrefix }}FromSDK(ctx, &vCopy, p, diags); conv != nil {
+		if conv := {{ m.FnPrefix }}FromSDK(ctx, &vCopy, p, readOnly, diags); conv != nil {
 			out[k] = *conv
 		}
 	}
