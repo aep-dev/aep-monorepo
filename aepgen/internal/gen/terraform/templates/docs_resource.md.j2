@@ -1,0 +1,32 @@
+---
+page_title: "{{ FullName }} Resource - {{ ProviderName }}"
+subcategory: ""
+description: |-
+  {{ Description }}
+---
+
+# {{ FullName }} (Resource)
+
+{{ Description }}
+
+## Example Usage
+
+```hcl
+{{ ExampleHCL }}```
+
+## Schema
+
+### Required / Optional / Read-Only Attributes
+
+- `path` (String, Read-Only) Canonical AEP resource path.
+- `id` (String) Resource identifier segment.
+{% for doc in AttrDocs %}
+- {{ doc }}
+{% endfor %}
+
+## Import
+
+Import is supported using the canonical AEP resource `path`:
+
+```shell
+{{ ImportSH }}```

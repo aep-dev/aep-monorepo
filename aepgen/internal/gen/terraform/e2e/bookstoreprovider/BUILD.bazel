@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+go_test(
+    name = "bookstoreprovider_test",
+    srcs = [
+        "e2e_test.go",
+        "up_to_date_test.go",
+    ],
+    data = [
+        # keep
+        "//aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/provider:srcs",
+        "//aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/sdk:srcs",
+        "//aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/sdk/internal/runtime:srcs",
+    ],
+    deps = [
+        "//aepbase/pkg/aepbasetest",
+        "//aepgen/internal/gen/terraform",
+        "//aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/provider",
+        "//aepgen/internal/loader",
+        "//aepgen/internal/model",
+        "@com_github_hashicorp_terraform_plugin_framework//providerserver",
+        "@com_github_hashicorp_terraform_plugin_go//tfprotov6",
+        "@com_github_hashicorp_terraform_plugin_go//tftypes",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

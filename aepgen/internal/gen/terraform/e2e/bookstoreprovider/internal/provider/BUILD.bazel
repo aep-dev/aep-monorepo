@@ -1,0 +1,41 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "provider",
+    srcs = [
+        "data_source_aep_resource_definition.go",
+        "data_source_aep_resource_definitions.go",
+        "data_source_book.go",
+        "data_source_books.go",
+        "data_source_publisher.go",
+        "data_source_publishers.go",
+        "helpers.go",
+        "provider.go",
+        "resource_aep_resource_definition.go",
+        "resource_book.go",
+        "resource_publisher.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/provider",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = [
+        "//aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/sdk",
+        "@com_github_hashicorp_terraform_plugin_framework//datasource",
+        "@com_github_hashicorp_terraform_plugin_framework//datasource/schema",
+        "@com_github_hashicorp_terraform_plugin_framework//diag",
+        "@com_github_hashicorp_terraform_plugin_framework//path",
+        "@com_github_hashicorp_terraform_plugin_framework//provider",
+        "@com_github_hashicorp_terraform_plugin_framework//provider/schema",
+        "@com_github_hashicorp_terraform_plugin_framework//resource",
+        "@com_github_hashicorp_terraform_plugin_framework//resource/schema",
+        "@com_github_hashicorp_terraform_plugin_framework//resource/schema/planmodifier",
+        "@com_github_hashicorp_terraform_plugin_framework//resource/schema/stringplanmodifier",
+        "@com_github_hashicorp_terraform_plugin_framework//types",
+        "@com_github_hashicorp_terraform_plugin_framework_jsontypes//jsontypes",
+    ],
+)
+
+filegroup(
+    name = "srcs",
+    srcs = glob(["*.go"]),
+    visibility = ["//aepgen/internal/gen/terraform/e2e/bookstoreprovider:__pkg__"],
+)
