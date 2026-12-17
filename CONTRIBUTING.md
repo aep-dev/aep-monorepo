@@ -20,6 +20,8 @@ aep-monorepo/
 ├── DESIGN/                       # Architecture and design documents
 ├── aep-e2e-validator/            # End-to-end validator for AEP HTTP APIs
 ├── aep-lib-go/                   # Shared Go core libraries, types, and OpenAPI utilities
+├── aep-lib-ts/                   # Shared TypeScript core libraries and API client helpers
+├── aep-openapi-linter/           # Spectral linter for OpenAPI compliance with AEPs
 ├── aepbase/                      # Runtime-defined AEP resource server backed by SQLite
 ├── aepc/                         # Compiler/generator for AEP-compliant resource models
 ├── aepcli/                       # Command-line interface for interacting with AEP APIs
@@ -33,6 +35,8 @@ aep-monorepo/
 
 - [aep-e2e-validator](aep-e2e-validator): Runtime end-to-end conformance testing suite for AEP APIs.
 - [aep-lib-go](aep-lib-go): Common Go library with core types, OpenAPI parsing, and resource schema representations.
+- [aep-lib-ts](aep-lib-ts): Shared TypeScript core libraries and API client helpers.
+- [aep-openapi-linter](aep-openapi-linter): Spectral ruleset and custom functions for linting OpenAPI definitions against AEPs.
 - [aepbase](aepbase): Backend server exposing AEP-compliant resources defined at runtime.
 - [aepc](aepc): Compiler and code generator for AEP services.
 - [aepcli](aepcli): Command-line interface tool for interacting with AEP-compliant APIs.

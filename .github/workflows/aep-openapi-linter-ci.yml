@@ -1,0 +1,27 @@
+name: aep-openapi-linter CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'aep-openapi-linter/**'
+      - '.github/workflows/aep-openapi-linter-*.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'aep-openapi-linter/**'
+      - '.github/workflows/aep-openapi-linter-*.yml'
+
+jobs:
+  test:
+    name: Run aep-openapi-linter Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Bazelisk
+        uses: bazelbuild/setup-bazelisk@v3
+
+      - name: Run tests
+        run: bazel test //aep-openapi-linter/...
