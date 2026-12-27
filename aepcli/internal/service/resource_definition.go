@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/api"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/constants"
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/spf13/cobra"
 )
@@ -150,14 +152,51 @@ func ExecuteResourceCommand(r *api.Resource, args []string) (*http.Request, stri
 	}
 
 	if r.Methods.List != nil {
+		var maxPageSize int
+		var pageToken string
+		var skip int
+		var filter string
+		var orderBy string
 
 		listCmd := &cobra.Command{
 			Use:   "list",
 			Short: fmt.Sprintf("List %v", strings.ToLower(r.Singular)),
 			Run: func(cmd *cobra.Command, args []string) {
-				p := withPrefix("")
+				query := url.Values{}
+				if cmd.Flags().Changed(constants.FIELD_MAX_PAGE_SIZE_NAME) {
+					query.Set(constants.FIELD_MAX_PAGE_SIZE_NAME, strconv.Itoa(maxPageSize))
+				}
+				if cmd.Flags().Changed(constants.FIELD_PAGE_TOKEN_NAME) {
+					query.Set(constants.FIELD_PAGE_TOKEN_NAME, pageToken)
+				}
+				if r.Methods.List.SupportsSkip && cmd.Flags().Changed(constants.FIELD_SKIP_NAME) {
+					query.Set(constants.FIELD_SKIP_NAME, strconv.Itoa(skip))
+				}
+				if r.Methods.List.SupportsFilter && cmd.Flags().Changed(constants.FIELD_FILTER_NAME) {
+					query.Set(constants.FIELD_FILTER_NAME, filter)
+				}
+				if r.Methods.List.SupportsOrderBy && cmd.Flags().Changed(constants.FIELD_ORDER_BY_NAME) {
+					query.Set(constants.FIELD_ORDER_BY_NAME, orderBy)
+				}
+				suffix := ""
+				if encoded := query.Encode(); encoded != "" {
+					suffix = "?" + encoded
+				}
+				p := withPrefix(suffix)
 				req, err = http.NewRequest("GET", p, nil)
 			},
+		}
+
+		listCmd.Flags().IntVar(&maxPageSize, constants.FIELD_MAX_PAGE_SIZE_NAME, 0, "The maximum number of resources to return in a single page")
+		listCmd.Flags().StringVar(&pageToken, constants.FIELD_PAGE_TOKEN_NAME, "", "A page token received from a previous list call")
+		if r.Methods.List.SupportsSkip {
+			listCmd.Flags().IntVar(&skip, constants.FIELD_SKIP_NAME, 0, "The number of resources to skip before returning results")
+		}
+		if r.Methods.List.SupportsFilter {
+			listCmd.Flags().StringVar(&filter, constants.FIELD_FILTER_NAME, "", "Filter expression to restrict returned resources")
+		}
+		if r.Methods.List.SupportsOrderBy {
+			listCmd.Flags().StringVar(&orderBy, constants.FIELD_ORDER_BY_NAME, "", "Comma-separated list of fields to order results by")
 		}
 		c.AddCommand(listCmd)
 	}

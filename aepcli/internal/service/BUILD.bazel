@@ -13,6 +13,7 @@ go_library(
     visibility = ["//aepcli:__subpackages__"],
     deps = [
         "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/constants",
         "//aep-lib-go/pkg/openapi",
         "@com_github_spf13_cobra//:cobra",
     ],
