@@ -191,3 +191,46 @@ func TestCLIGenerateTerraformProvider(t *testing.T) {
 		assert.NoError(t, err, "expected generated file %s to exist", rel)
 	}
 }
+
+func TestCLIDocsOverlay(t *testing.T) {
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "bookstore.yaml")
+	require.NoError(t, os.WriteFile(specPath, []byte(testSpecYAML), 0o644))
+
+	// 1. Default stdout output.
+	var buf bytes.Buffer
+	cmd := NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"docs", "overlay", specPath})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "overlay: 1.0.0")
+	assert.Contains(t, buf.String(), "summary: List Publishers")
+	assert.Contains(t, buf.String(), "Pagination (AEP-158)")
+
+	// 2. Write overlay + pre-merged OpenAPI YAML in OAS 3.1 mode.
+	overlayPath := filepath.Join(dir, "docs", "openapi.overlay.yaml")
+	mergedPath := filepath.Join(dir, "docs", "openapi.docs.yaml")
+	buf.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{
+		"docs", "overlay",
+		"--oas-version", "3.1",
+		"-o", overlayPath,
+		"--merged", mergedPath,
+		specPath,
+	})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "Wrote OpenAPI overlay")
+	assert.Contains(t, buf.String(), "Wrote merged OpenAPI spec")
+
+	overlayData, err := os.ReadFile(overlayPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(overlayData), "x-tagGroups:")
+	assert.Contains(t, string(overlayData), "x-displayName: Publishers")
+
+	mergedData, err := os.ReadFile(mergedPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(mergedData), "summary: Create Publisher")
+	assert.Contains(t, string(mergedData), "Client-Specified ID (AEP-133)")
+}

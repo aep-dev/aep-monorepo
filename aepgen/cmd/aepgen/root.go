@@ -31,6 +31,7 @@ func NewRootCommand() *cobra.Command {
 		newInspectCommand(),
 		newIRCommand(),
 		newGenerateCommand(),
+		newDocsCommand(),
 	)
 	return root
 }

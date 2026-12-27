@@ -42,10 +42,32 @@ type LoadedSpec struct {
 	API *api.API
 	// OpenAPI is the original OpenAPI document when SourceKind is SourceKindOpenAPI, or nil for aepc inputs.
 	OpenAPI *openapi.OpenAPI
+	// RawOpenAPIJSON holds the original JSON bytes (converted from YAML when needed)
+	// for OpenAPI inputs so downstream tools such as overlay generators can inspect
+	// and merge unmodeled OpenAPI fields losslessly.
+	RawOpenAPIJSON []byte
 	// Source is the file path, URL, or label passed to Load or LoadBytes.
 	Source string
 	// SourceKind identifies whether the input was parsed as OpenAPI or aepc YAML.
 	SourceKind SourceKind
+}
+
+// OpenAPIJSON returns the source OpenAPI document as JSON bytes. For OpenAPI
+// inputs this returns RawOpenAPIJSON verbatim; for aepc definitions it converts
+// the loaded *api.API to OpenAPI JSON.
+func (l *LoadedSpec) OpenAPIJSON() ([]byte, error) {
+	if l == nil {
+		return nil, fmt.Errorf("loaded spec must not be nil")
+	}
+	if len(l.RawOpenAPIJSON) > 0 {
+		out := make([]byte, len(l.RawOpenAPIJSON))
+		copy(out, l.RawOpenAPIJSON)
+		return out, nil
+	}
+	if l.API == nil {
+		return nil, fmt.Errorf("loaded spec has no API definition")
+	}
+	return l.API.ConvertToOpenAPIBytes()
 }
 
 // Load reads a local file path or HTTP(S) URL containing either an OpenAPI
@@ -104,11 +126,14 @@ func loadOpenAPI(jsonBytes []byte, source string, opts Options) (*LoadedSpec, er
 	if err != nil {
 		return nil, fmt.Errorf("parsing OpenAPI %q into AEP API: %w", source, err)
 	}
+	rawCopy := make([]byte, len(jsonBytes))
+	copy(rawCopy, jsonBytes)
 	return &LoadedSpec{
-		API:        parsed,
-		OpenAPI:    &oas,
-		Source:     source,
-		SourceKind: SourceKindOpenAPI,
+		API:            parsed,
+		OpenAPI:        &oas,
+		RawOpenAPIJSON: rawCopy,
+		Source:         source,
+		SourceKind:     SourceKindOpenAPI,
 	}, nil
 }
 

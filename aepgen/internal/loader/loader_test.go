@@ -100,6 +100,10 @@ func TestLoadOpenAPIYAMLAndJSON(t *testing.T) {
 	assert.Equal(t, "https://bookstore.example.com", loaded.API.ServerURL)
 	require.Contains(t, loaded.API.Resources, "publisher")
 	assert.NotNil(t, loaded.OpenAPI)
+	assert.NotEmpty(t, loaded.RawOpenAPIJSON)
+	rawJSON, err := loaded.OpenAPIJSON()
+	require.NoError(t, err)
+	assert.Contains(t, string(rawJSON), `"Bookstore API"`)
 
 	// Override server URL
 	loadedOverride, err := Load(yamlPath, Options{ServerURL: "http://127.0.0.1:9999"})
@@ -119,6 +123,9 @@ func TestLoadAEPCYAML(t *testing.T) {
 	assert.Equal(t, "http://localhost:8081", loaded.API.ServerURL)
 	require.Contains(t, loaded.API.Resources, "publisher")
 	assert.Nil(t, loaded.OpenAPI)
+	convertedJSON, err := loaded.OpenAPIJSON()
+	require.NoError(t, err)
+	assert.Contains(t, string(convertedJSON), `"/publishers"`)
 }
 
 func TestLoadFromHTTPURL(t *testing.T) {
