@@ -103,3 +103,28 @@ func TestAepbase_ResourceDefinitions(t *testing.T) {
 		t.Errorf("list: expected publisher and book definitions, got %v", got)
 	}
 }
+
+func TestAepbase_ListPagination(t *testing.T) {
+	svc := newAepbaseServiceCommand(t)
+
+	execute(t, svc, 0, "publisher", "create", "acme", "--name", "Acme Books", "--location", "New York")
+	execute(t, svc, 0, "book", "--publisher", "acme", "create", "book-1", "--title", "Book 1")
+	execute(t, svc, 0, "book", "--publisher", "acme", "create", "book-2", "--title", "Book 2")
+	execute(t, svc, 0, "book", "--publisher", "acme", "create", "book-3", "--title", "Book 3")
+
+	page1 := execute(t, svc, http.StatusOK, "book", "--publisher", "acme", "list", "--max_page_size", "2")
+	results1, _ := page1["results"].([]any)
+	if len(results1) != 2 {
+		t.Fatalf("page 1: expected 2 results, got %d (%v)", len(results1), page1)
+	}
+	nextToken, _ := page1["next_page_token"].(string)
+	if nextToken == "" {
+		t.Fatalf("page 1: expected non-empty next_page_token, got %v", page1)
+	}
+
+	page2 := execute(t, svc, http.StatusOK, "book", "--publisher", "acme", "list", "--max_page_size", "2", "--page_token", nextToken)
+	results2, _ := page2["results"].([]any)
+	if len(results2) != 1 {
+		t.Fatalf("page 2: expected 1 result, got %d (%v)", len(results2), page2)
+	}
+}
