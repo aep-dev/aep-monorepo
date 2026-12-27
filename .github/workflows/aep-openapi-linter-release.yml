@@ -6,7 +6,7 @@ on:
       - 'aep-openapi-linter/v*'
 
 permissions:
-  id-token: write # Required for OIDC
+  id-token: write # Required for npm trusted publishing (OIDC) and provenance
   contents: read
 
 jobs:
@@ -23,8 +23,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          registry-url: 'https://registry.npmjs.org'
+          node-version: '24' # Bundles npm >= 11.5.1 required for OIDC trusted publishing
 
       - name: Install dependencies
         run: npm ci
@@ -36,6 +35,4 @@ jobs:
         run: npm run lint
 
       - name: Publish to npm
-        run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
