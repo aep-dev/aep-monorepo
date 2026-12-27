@@ -10,7 +10,7 @@ We'd love to accept your patches and contributions to this project.
 - If you are submitting a feature request, please indicate if you are willing
   or able to submit a PR for it.
 
-[submit an issue]: https://github.com/aep-dev/aep-openapi-linter/issues
+[submit an issue]: https://github.com/aep-dev/aep-monorepo/issues
 
 ## Building and Testing
 
@@ -84,13 +84,13 @@ Please use the following checklist to minimize the PR review churn.
 - Tests are included for any new rules
 - All tests are passing
 - Code coverage is > 80% for all custom functions
-- Run `npm run lint` and `npm run lint:fix` if necessary to ensure code style
+- Run `npm run lint` and `npm run lint-fix` if necessary to ensure code style
 
 ## Code of Conduct
 
-This project's code of conduct can be found in the
-[CODE_OF_CONDUCT.md file](https://github.com/aep-dev/aep-openapi-linter/blob/main/CODE_OF_CONDUCT.md)
-(v1.4.0 of the [CoC](https://contributor-covenant.org/)).
+This project adheres to the
+[Contributor Covenant](https://contributor-covenant.org/) (v1.4.0) Code of
+Conduct.
 
 ## Contributor License Agreement
 

@@ -45,7 +45,7 @@ The graft followed the procedure in [2026-08-16-repository-initialization-and-gr
 ## 4. Bazel Target Architecture
 
 `aep-openapi-linter` is excluded from Gazelle in the root `BUILD.bazel` and integrated into Bazel via [aep-openapi-linter/BUILD.bazel](../aep-openapi-linter/BUILD.bazel):
-* `//aep-openapi-linter:test`: Runs `npm test` (Jest with coverage) and `npm run lint` (Prettier + ESLint) via `sh_test`.
+* `//aep-openapi-linter:linter_test`: Runs `npm test` (Jest with coverage) and `npm run lint` (Prettier + ESLint) via `sh_test`.
 * `//aep-openapi-linter:srcs`: Exports ruleset, function, test, and configuration filegroups.
 
 ---
