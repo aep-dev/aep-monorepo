@@ -1,0 +1,35 @@
+---
+name: publish
+on:
+  push:
+    branches:
+      - main
+  repository_dispatch:
+    types: [publish-event]
+
+# Recommended by https://github.com/JamesIves/github-pages-deploy-action
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: node:20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Generate all static pages.
+        run: ./scripts/build.sh
+      - name: Install, build, and upload your site output
+        uses: withastro/action@v2
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

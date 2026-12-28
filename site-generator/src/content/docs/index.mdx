@@ -1,0 +1,69 @@
+---
+title: Application Enhancement Proposals
+description: Rigorous API design guidelines with zero-effort tooling
+template: splash
+image:
+  file: "../../assets/aep.svg"
+hero:
+  tagline: >-
+    An API design specification and guideline with open source, zero-effort tooling and clients.
+  image:
+    file: ../../assets/aep.svg
+  actions:
+    - text: Explore the AEPs
+      link: /aep_list
+      icon: right-arrow
+    - text: View our ecosystem
+      link: /tooling-and-ecosystem
+      icon: right-arrow
+---
+
+import { Card, CardGrid, LinkButton } from "@astrojs/starlight/components";
+import ReleaseBanner from "../../components/ReleaseBanner.astro";
+
+<ReleaseBanner />
+
+<CardGrid>
+  <Card title="Rigorous API design guidelines" icon="open-book" class="flex flex-col h-full">
+    <div class="flex-grow">
+      AEPs are built on proven lessons from industry veterans at Google, Microsoft, Roblox, IBM (and others!) plus major contributors to HTTP and IETF specifications.
+
+      Learn from their experience in crafting APIs that are easy to use, maintain, and evolve.
+    </div>
+
+    <LinkButton href="/blog/history-of-aeps/">Read about the history of AEPs</LinkButton>
+
+  </Card>
+
+  <Card title="We have the clients" icon="puzzle" class="flex flex-col h-full">
+    <div class="flex-grow">
+      APIs that conform to the AEPs can take advantage of our Terraform provider, UI, CLI, and MCP server with zero-configuration.
+      The AEPs were designed with a wide variety of clients in mind, not just curl.
+    </div>
+
+    <LinkButton href="/tooling-and-ecosystem">View ecosystem</LinkButton>
+
+  </Card>
+
+  <Card title="An Open Standard" icon="approve-check-circle" class="flex flex-col h-full">
+    <div class="flex-grow">
+      In addition to providing API design guidance, the AEPs also publish versioned editions.
+      Tooling maintained by this project can be used with any API that conforms to these editions.
+    </div>
+
+    <LinkButton href="/editions">Learn about AEP editions</LinkButton>
+    <LinkButton href="/contributing">Contribute to the project</LinkButton>
+
+  </Card>
+
+  <Card title="Read our blog" icon="approve-check-circle" class="flex flex-col h-full">
+    <div class="flex-grow">
+      To find out about our recent work, check out our blog, where post our roadmap, as well
+      as articles around design details of the AEPs and the ecosystem.
+    </div>
+
+    <LinkButton href="/blog">Visit the blog</LinkButton>
+
+  </Card>
+
+</CardGrid>
