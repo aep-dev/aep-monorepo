@@ -53,5 +53,6 @@ The graft followed the procedure in [2026-08-16-repository-initialization-and-gr
 
 ## 5. CI/CD Workflows
 
-* **[`.github/workflows/site-generator-ci.yml`](../.github/workflows/site-generator-ci.yml)**: Runs `bazel test //site-generator/...` on PRs and pushes modifying `site-generator/`.
-* Legacy standalone workflows under `site-generator/.github/workflows/` were removed; GitHub Pages deployment can be migrated separately when cutting over publishing from the standalone repository.
+* **[`.github/workflows/site-generator-ci.yml`](../.github/workflows/site-generator-ci.yml)**: Runs `bazel test //site-generator/...` and verifies the full Astro site build (`./scripts/build.sh`) on PRs and pushes modifying `site-generator/` or `api-linter/docs/`.
+* **[`.github/workflows/site-generator-publish.yml`](../.github/workflows/site-generator-publish.yml)**: Builds the static site (`site-generator/scripts/build.sh`, using the in-repo `api-linter/`) and deploys `site-generator/dist` to GitHub Pages on pushes to `main`, `repository_dispatch` (`publish-event`), or `workflow_dispatch`.
+* Legacy standalone workflows under `site-generator/.github/workflows/` were removed.

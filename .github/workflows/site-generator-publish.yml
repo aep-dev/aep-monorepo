@@ -1,0 +1,57 @@
+name: site-generator Publish
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site-generator/**'
+      - 'api-linter/docs/**'
+      - '.github/workflows/site-generator-publish.yml'
+  repository_dispatch:
+    types: [publish-event]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build aep.dev Site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: site-generator/package-lock.json
+
+      - name: Generate and build site
+        working-directory: site-generator
+        run: ./scripts/build.sh
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site-generator/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
