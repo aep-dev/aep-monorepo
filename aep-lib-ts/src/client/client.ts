@@ -1,25 +1,44 @@
-import { AxiosInstance, AxiosRequestConfig, isAxiosError } from "axios";
+import { isAxiosError } from "axios";
 import { Resource } from "../api/types.js";
 
-type RequestLoggingFunction = (
+export interface ClientRequestConfig {
+  method?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  data?: unknown;
+}
+
+export interface ClientResponse {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any;
+  status?: number;
+  statusText?: string;
+  headers?: unknown;
+}
+
+export interface HttpClient {
+  request(config: ClientRequestConfig): Promise<ClientResponse>;
+}
+
+export type RequestLoggingFunction = (
   ctx: unknown,
-  req: AxiosRequestConfig,
+  req: ClientRequestConfig,
   ...args: unknown[]
 ) => void;
-type ResponseLoggingFunction = (
+export type ResponseLoggingFunction = (
   ctx: unknown,
-  resp: unknown,
+  resp: ClientResponse,
   ...args: unknown[]
 ) => void;
 
 export class Client {
   private headers: Record<string, string>;
-  private client: AxiosInstance;
+  private client: HttpClient;
   private requestLoggingFunction: RequestLoggingFunction;
   private responseLoggingFunction: ResponseLoggingFunction;
 
   constructor(
-    client: AxiosInstance,
+    client: HttpClient,
     headers: Record<string, string>,
     requestLoggingFunction: RequestLoggingFunction,
     responseLoggingFunction: ResponseLoggingFunction,
@@ -135,7 +154,7 @@ export class Client {
         }
       });
     }
-    const config: AxiosRequestConfig = {
+    const config: ClientRequestConfig = {
       method,
       url,
       headers: this.headers,

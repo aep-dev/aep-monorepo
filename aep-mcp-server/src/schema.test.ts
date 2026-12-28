@@ -1,5 +1,5 @@
 import { BuildListTool, BuildGetTool } from "./schema.js";
-import { Resource } from "./common/api/types.js";
+import { Resource } from "@aep_dev/aep-lib-ts";
 
 describe("BuildListTool", () => {
     it("should create a tool for listing resources", () => {
