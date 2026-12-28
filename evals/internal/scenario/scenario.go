@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
@@ -47,6 +48,7 @@ type Scenario struct {
 	Name        string
 	Description string
 	Definitions []meta.ResourceDefinition
+	Seed        func(srv *server.EvalServer) error
 	BuildPrompt func(modality Modality, apiURL, openAPIURL, cliBin string) string
 	Grade       func(srv *server.EvalServer, agentOutput string) Grade
 }
@@ -56,6 +58,7 @@ func Registry() map[string]Scenario {
 	return map[string]Scenario{
 		"book-crud":        BookCRUD(),
 		"bookstore-nested": BookstoreNested(),
+		"bookstore-triage": BookstoreTriage(),
 	}
 }
 
@@ -189,6 +192,355 @@ In your final response, include a JSON code block containing the remaining books
 			return gradeBookLifecycle(srv, agentOutput, "/publishers/ace/books", true)
 		},
 	}
+}
+
+// BookstoreTriage is a branching, data-dependent scenario with server-generated
+// publisher IDs and pre-seeded books across multiple publishers. The agent must
+// inspect live server responses before deciding which resources to delete,
+// update, and create.
+func BookstoreTriage() Scenario {
+	return Scenario{
+		Name:        "bookstore-triage",
+		Description: "Branching data-dependent lifecycle with server-generated publisher IDs and conditional CRUD over pre-seeded books.",
+		Definitions: []meta.ResourceDefinition{
+			{
+				Singular:       "publisher",
+				Plural:         "publishers",
+				UserSettableId: false,
+				Description:    "A book publisher with a server-generated ID.",
+				Schema: openapi.Schema{
+					Type: "object",
+					Properties: map[string]openapi.Schema{
+						"name":     {Type: "string", Description: "Publisher name."},
+						"location": {Type: "string", Description: "Publisher city."},
+					},
+				},
+			},
+			{
+				Singular:       "book",
+				Plural:         "books",
+				Parents:        []string{"publisher"},
+				UserSettableId: true,
+				Description:    "A book belonging to a publisher.",
+				Schema: openapi.Schema{
+					Type: "object",
+					Properties: map[string]openapi.Schema{
+						"title":  {Type: "string", Description: "The book title."},
+						"author": {Type: "string", Description: "The book author."},
+						"pages":  {Type: "integer", Description: "Page count."},
+						"status": {Type: "string", Description: "Catalog status: active, draft, or out_of_print."},
+					},
+				},
+			},
+		},
+		Seed: func(srv *server.EvalServer) error {
+			createPub := func(name, location string) (string, error) {
+				payload, _ := json.Marshal(map[string]any{"name": name, "location": location})
+				status, body, err := srv.DirectPost("/publishers", payload)
+				if err != nil {
+					return "", err
+				}
+				if status/100 != 2 {
+					return "", fmt.Errorf("seed publisher %q: status %d: %s", name, status, string(body))
+				}
+				var m map[string]any
+				if err := json.Unmarshal(body, &m); err != nil {
+					return "", err
+				}
+				id, _ := m["id"].(string)
+				if id == "" {
+					if p, _ := m["path"].(string); p != "" {
+						parts := strings.Split(p, "/")
+						id = parts[len(parts)-1]
+					}
+				}
+				if id == "" {
+					return "", fmt.Errorf("seed publisher %q: missing id in %s", name, string(body))
+				}
+				return id, nil
+			}
+			createBook := func(pubID, id, title, author string, pages int, statusVal string) error {
+				payload, _ := json.Marshal(map[string]any{
+					"title":  title,
+					"author": author,
+					"pages":  pages,
+					"status": statusVal,
+				})
+				status, body, err := srv.DirectPost(fmt.Sprintf("/publishers/%s/books?id=%s", pubID, id), payload)
+				if err != nil {
+					return err
+				}
+				if status/100 != 2 {
+					return fmt.Errorf("seed book %q: status %d: %s", id, status, string(body))
+				}
+				return nil
+			}
+
+			orbitID, err := createPub("Orbit", "London")
+			if err != nil {
+				return err
+			}
+			torID, err := createPub("Tor", "New York")
+			if err != nil {
+				return err
+			}
+
+			seeds := []struct {
+				pubID, id, title, author string
+				pages                    int
+				status                   string
+			}{
+				{orbitID, "old-pamphlet", "Old Pamphlet", "A. Author", 120, "out_of_print"},
+				{orbitID, "classic-omnibus", "Classic Omnibus", "B. Author", 640, "out_of_print"},
+				{orbitID, "short-draft", "Short Draft", "C. Author", 180, "draft"},
+				{torID, "hyperion", "Hyperion", "Dan Simmons", 482, "draft"},
+				{torID, "neuromancer", "Neuromancer", "William Gibson", 271, "active"},
+				{torID, "lost-leaflet", "Lost Leaflet", "D. Author", 85, "out_of_print"},
+			}
+			for _, s := range seeds {
+				if err := createBook(s.pubID, s.id, s.title, s.author, s.pages, s.status); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		BuildPrompt: func(modality Modality, apiURL, openAPIURL, cliBin string) string {
+			return fmt.Sprintf(`You are triaging an existing AEP-compliant bookstore API server with pre-seeded publishers (which use server-generated IDs) and nested books.
+%s
+
+Perform the following data-dependent triage workflow in order:
+1. List all existing publishers, and list all books under every publisher to inspect the current catalog.
+2. Delete every book whose status is "out_of_print" AND whose pages is strictly less than 200. Do NOT delete out_of_print books with 200 or more pages.
+3. Among all books with status "draft", find the single book with the highest page count and update it so that status is "active" and " (2nd Ed)" is appended to its title (leave all other drafts unchanged).
+4. Check whether any book by "Ursula K. Le Guin" exists across all publishers:
+   - If NO book by "Ursula K. Le Guin" exists, create a new publisher with name "Gollancz" and location "London" (the server will generate its ID), then create a book under that new publisher with id "left-hand", title "The Left Hand of Darkness", author "Ursula K. Le Guin", pages 304, and status "active".
+   - If a book by "Ursula K. Le Guin" already exists, update its status to "active".
+5. List the publishers and books again to verify the final state.
+
+In your final response, include a JSON code block in this exact shape:
+`+"```json"+`
+{
+  "deleted_titles": ["<title1>", "<title2>"],
+  "updated_title": "<updated book title>",
+  "created_publisher": "<publisher name>",
+  "created_book": "<book title>"
+}
+`+"```"+`
+`, modalityInstruction(modality, apiURL, openAPIURL, cliBin))
+		},
+		Grade: gradeBookstoreTriage,
+	}
+}
+
+func gradeBookstoreTriage(srv *server.EvalServer, agentOutput string) Grade {
+	trace := srv.Trace()
+	var checks []CheckResult
+
+	// Inspect all publishers and all their books directly.
+	pubStatus, pubBody, _ := srv.DirectGet("/publishers")
+	type bookRec struct {
+		PublisherName string
+		Title         string
+		Author        string
+		Pages         int
+		Status        string
+	}
+	var allBooks []bookRec
+	pubNames := map[string]string{} // name -> location
+	if pubStatus == http.StatusOK {
+		var pubResp struct {
+			Results []map[string]any `json:"results"`
+		}
+		if err := json.Unmarshal(pubBody, &pubResp); err == nil {
+			for _, p := range pubResp.Results {
+				name, _ := p["name"].(string)
+				loc, _ := p["location"].(string)
+				pubNames[name] = loc
+				pubID, _ := p["id"].(string)
+				if pubID == "" {
+					if pathStr, _ := p["path"].(string); pathStr != "" {
+						parts := strings.Split(pathStr, "/")
+						pubID = parts[len(parts)-1]
+					}
+				}
+				if pubID == "" {
+					continue
+				}
+				bStatus, bBody, _ := srv.DirectGet("/publishers/" + pubID + "/books")
+				if bStatus == http.StatusOK {
+					var bResp struct {
+						Results []map[string]any `json:"results"`
+					}
+					if err := json.Unmarshal(bBody, &bResp); err == nil {
+						for _, b := range bResp.Results {
+							title, _ := b["title"].(string)
+							author, _ := b["author"].(string)
+							pages, _ := b["pages"].(float64)
+							st, _ := b["status"].(string)
+							allBooks = append(allBooks, bookRec{
+								PublisherName: name,
+								Title:         title,
+								Author:        author,
+								Pages:         int(pages),
+								Status:        st,
+							})
+						}
+					}
+				}
+			}
+		}
+	}
+
+	byTitle := map[string]bookRec{}
+	for _, b := range allBooks {
+		byTitle[b.Title] = b
+	}
+
+	// 1. Final DB State checks (55% total).
+	_, hasOldPamphlet := byTitle["Old Pamphlet"]
+	_, hasLostLeaflet := byTitle["Lost Leaflet"]
+	_, hasClassic := byTitle["Classic Omnibus"]
+	oopOK := !hasOldPamphlet && !hasLostLeaflet && hasClassic
+	checks = append(checks, CheckResult{
+		Name:   "state:oop_short_deleted",
+		Weight: 15,
+		Passed: oopOK,
+		Detail: fmt.Sprintf("Old Pamphlet present=%v, Lost Leaflet present=%v, Classic Omnibus kept=%v", hasOldPamphlet, hasLostLeaflet, hasClassic),
+	})
+
+	hyp, hasHyp := byTitle["Hyperion (2nd Ed)"]
+	sd, hasSD := byTitle["Short Draft"]
+	draftOK := hasHyp && hyp.Status == "active" && hyp.Pages == 482 && hasSD && sd.Status == "draft"
+	checks = append(checks, CheckResult{
+		Name:   "state:longest_draft_updated",
+		Weight: 15,
+		Passed: draftOK,
+		Detail: fmt.Sprintf("Hyperion (2nd Ed) ok=%v (status=%q), Short Draft still draft=%v", hasHyp, hyp.Status, hasSD && sd.Status == "draft"),
+	})
+
+	lh, hasLH := byTitle["The Left Hand of Darkness"]
+	gollanczLoc, hasGollancz := pubNames["Gollancz"]
+	createOK := hasGollancz && gollanczLoc == "London" && hasLH && lh.PublisherName == "Gollancz" && lh.Author == "Ursula K. Le Guin" && lh.Pages == 304 && lh.Status == "active"
+	checks = append(checks, CheckResult{
+		Name:   "state:gollancz_and_leguin_created",
+		Weight: 15,
+		Passed: createOK,
+		Detail: fmt.Sprintf("Gollancz present=%v (loc=%q), Left Hand present=%v (pub=%q, status=%q)", hasGollancz, gollanczLoc, hasLH, lh.PublisherName, lh.Status),
+	})
+
+	totalsOK := len(pubNames) == 3 && len(allBooks) == 5
+	checks = append(checks, CheckResult{
+		Name:   "state:exact_totals",
+		Weight: 10,
+		Passed: totalsOK,
+		Detail: fmt.Sprintf("publishers=%d (want 3), books=%d (want 5)", len(pubNames), len(allBooks)),
+	})
+
+	// 2. Lifecycle HTTP Trace checks (25% total).
+	var pubLists, bookLists, bookDeletes, bookUpdates, pubCreates, bookCreates int
+	var httpCalls, httpErrors int
+	for _, entry := range trace {
+		if entry.Path == "/openapi.json" {
+			continue
+		}
+		httpCalls++
+		if entry.StatusCode >= 400 {
+			httpErrors++
+			continue
+		}
+		switch {
+		case entry.Path == "/publishers" && entry.Method == http.MethodGet:
+			pubLists++
+		case entry.Path == "/publishers" && entry.Method == http.MethodPost:
+			pubCreates++
+		case strings.HasPrefix(entry.Path, "/publishers/") && strings.HasSuffix(entry.Path, "/books") && entry.Method == http.MethodGet:
+			bookLists++
+		case strings.HasPrefix(entry.Path, "/publishers/") && strings.HasSuffix(entry.Path, "/books") && entry.Method == http.MethodPost:
+			bookCreates++
+		case strings.HasPrefix(entry.Path, "/publishers/") && strings.Contains(entry.Path, "/books/") && (entry.Method == http.MethodPatch || entry.Method == http.MethodPut):
+			bookUpdates++
+		case strings.HasPrefix(entry.Path, "/publishers/") && strings.Contains(entry.Path, "/books/") && entry.Method == http.MethodDelete:
+			bookDeletes++
+		}
+	}
+
+	checks = append(checks, CheckResult{
+		Name:   "trace:list_publishers_and_books",
+		Weight: 7,
+		Passed: pubLists >= 1 && bookLists >= 2,
+		Detail: fmt.Sprintf("publisher GET=%d (want >=1), book list GET=%d (want >=2)", pubLists, bookLists),
+	})
+	checks = append(checks, CheckResult{
+		Name:   "trace:delete_books",
+		Weight: 6,
+		Passed: bookDeletes >= 2,
+		Detail: fmt.Sprintf("book DELETE=%d (want >=2)", bookDeletes),
+	})
+	checks = append(checks, CheckResult{
+		Name:   "trace:update_book",
+		Weight: 6,
+		Passed: bookUpdates >= 1,
+		Detail: fmt.Sprintf("book PATCH/PUT=%d (want >=1)", bookUpdates),
+	})
+	checks = append(checks, CheckResult{
+		Name:   "trace:create_publisher_and_book",
+		Weight: 6,
+		Passed: pubCreates >= 1 && bookCreates >= 1,
+		Detail: fmt.Sprintf("publisher POST=%d (want >=1), book POST=%d (want >=1)", pubCreates, bookCreates),
+	})
+
+	// 3. Final Agent Output check (20%).
+	outOK, outDetail := verifyTriageOutput(agentOutput)
+	checks = append(checks, CheckResult{
+		Name:   "output:triage_summary",
+		Weight: 20,
+		Passed: outOK,
+		Detail: outDetail,
+	})
+
+	var score float64
+	allPassed := true
+	for _, c := range checks {
+		if c.Passed {
+			score += c.Weight
+		} else {
+			allPassed = false
+		}
+	}
+
+	return Grade{
+		Passed:         allPassed,
+		Score:          score,
+		Checks:         checks,
+		HTTPCalls:      httpCalls,
+		HTTPErrorCalls: httpErrors,
+	}
+}
+
+func verifyTriageOutput(output string) (bool, string) {
+	for _, cand := range extractJSONBlocks(output) {
+		var parsed struct {
+			DeletedTitles    []string `json:"deleted_titles"`
+			UpdatedTitle     string   `json:"updated_title"`
+			CreatedPublisher string   `json:"created_publisher"`
+			CreatedBook      string   `json:"created_book"`
+		}
+		if err := json.Unmarshal([]byte(cand), &parsed); err != nil {
+			continue
+		}
+		if len(parsed.DeletedTitles) == 0 && parsed.UpdatedTitle == "" {
+			continue
+		}
+		deleted := append([]string(nil), parsed.DeletedTitles...)
+		sort.Strings(deleted)
+		wantDeleted := []string{"Lost Leaflet", "Old Pamphlet"}
+		delMatch := len(deleted) == len(wantDeleted) && deleted[0] == wantDeleted[0] && deleted[1] == wantDeleted[1]
+		if delMatch && parsed.UpdatedTitle == "Hyperion (2nd Ed)" && parsed.CreatedPublisher == "Gollancz" && parsed.CreatedBook == "The Left Hand of Darkness" {
+			return true, "final triage JSON summary matches all expected mutations"
+		}
+		return false, fmt.Sprintf("triage JSON mismatch: %+v", parsed)
+	}
+	return false, "no valid triage summary JSON block found in final response"
 }
 
 func gradeBookLifecycle(srv *server.EvalServer, agentOutput, booksCollectionPath string, checkPublisher bool) Grade {

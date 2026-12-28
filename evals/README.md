@@ -6,6 +6,8 @@ Benchmark suite measuring **token usage**, **accuracy**, and **efficiency** of A
 2. **`aepcli`** — Using the dynamically generated [aepcli](../aepcli) CLI pointed at `/openapi.json`.
 3. **`aep-mcp`** — Using the [aep-mcp-server](../aep-mcp-server) MCP stdio server pointed at `/openapi.json`.
 
+> **Latest Results**: See [REPORT.md](REPORT.md) for the latest benchmark comparison tables, run metadata (date, model, harness, version), and token usage breakdown.
+
 ## How It Works
 
 For every `(modality, trial)` pair, `aep-eval`:
@@ -51,6 +53,7 @@ Run `bazel run //evals/cmd/aep-eval -- --list-scenarios` to list all scenarios:
 
 - `book-crud`: Flat `book` resource lifecycle (create 2, list, update 1, delete 1, list).
 - `bookstore-nested`: Nested `publisher` → `book` lifecycle (create publisher, create 2 books, list, update 1, delete 1, list).
+- `bookstore-triage`: Branching data-dependent lifecycle with server-generated publisher IDs and conditional CRUD over pre-seeded books.
 
 ## Offline Unit Tests
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -80,6 +81,46 @@ func ByName(name string) (Harness, error) {
 	default:
 		return nil, fmt.Errorf("unknown harness %q (supported: agy, claude, codex, pi)", name)
 	}
+}
+
+// DetectVersion runs `<harness> --version` to record the installed CLI version.
+func DetectVersion(ctx context.Context, h Harness) string {
+	var bin string
+	switch v := h.(type) {
+	case *AgyHarness:
+		bin = v.Binary
+		if bin == "" {
+			bin = "agy"
+		}
+	case *ClaudeHarness:
+		bin = v.Binary
+		if bin == "" {
+			bin = "claude"
+		}
+	case *CodexHarness:
+		bin = v.Binary
+		if bin == "" {
+			bin = "codex"
+		}
+	case *PiHarness:
+		bin = v.Binary
+		if bin == "" {
+			bin = "pi"
+		}
+	default:
+		return ""
+	}
+	vCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(vCtx, bin, "--version").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(string(out))
+	if nl := strings.IndexByte(line, '\n'); nl != -1 {
+		line = strings.TrimSpace(line[:nl])
+	}
+	return line
 }
 
 // extractInt tries several candidate JSON keys and returns the first integer value found.

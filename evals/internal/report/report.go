@@ -40,17 +40,18 @@ type ModalitySummary struct {
 
 // EvalReport is the top-level report produced by an eval run.
 type EvalReport struct {
-	Timestamp time.Time         `json:"timestamp"`
-	Harness   string            `json:"harness"`
-	Model     string            `json:"model"`
-	Scenario  string            `json:"scenario"`
-	Trials    int               `json:"trials_per_modality"`
-	Summaries []ModalitySummary `json:"summaries"`
-	Results   []TrialResult     `json:"results"`
+	Timestamp      time.Time         `json:"timestamp"`
+	Harness        string            `json:"harness"`
+	HarnessVersion string            `json:"harness_version,omitempty"`
+	Model          string            `json:"model"`
+	Scenario       string            `json:"scenario"`
+	Trials         int               `json:"trials_per_modality"`
+	Summaries      []ModalitySummary `json:"summaries"`
+	Results        []TrialResult     `json:"results"`
 }
 
 // Build aggregates raw trial results into an EvalReport.
-func Build(harnessName, requestedModel, scenarioName string, trialsPerModality int, modalities []scenario.Modality, results []TrialResult) EvalReport {
+func Build(harnessName, harnessVersion, requestedModel, scenarioName string, trialsPerModality int, modalities []scenario.Modality, results []TrialResult) EvalReport {
 	resolvedModel := requestedModel
 	for _, r := range results {
 		if r.Run.Model != "" {
@@ -77,13 +78,14 @@ func Build(harnessName, requestedModel, scenarioName string, trialsPerModality i
 	}
 
 	return EvalReport{
-		Timestamp: time.Now().UTC(),
-		Harness:   harnessName,
-		Model:     resolvedModel,
-		Scenario:  scenarioName,
-		Trials:    trialsPerModality,
-		Summaries: summaries,
-		Results:   results,
+		Timestamp:      time.Now().UTC(),
+		Harness:        harnessName,
+		HarnessVersion: harnessVersion,
+		Model:          resolvedModel,
+		Scenario:       scenarioName,
+		Trials:         trialsPerModality,
+		Summaries:      summaries,
+		Results:        results,
 	}
 }
 
@@ -135,7 +137,11 @@ func RenderMarkdown(rep EvalReport) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## AEP Modality Eval Report\n\n")
 	fmt.Fprintf(&b, "- **Model**: `%s`\n", rep.Model)
-	fmt.Fprintf(&b, "- **Harness**: `%s`\n", rep.Harness)
+	if rep.HarnessVersion != "" {
+		fmt.Fprintf(&b, "- **Harness**: `%s` (`%s`)\n", rep.Harness, rep.HarnessVersion)
+	} else {
+		fmt.Fprintf(&b, "- **Harness**: `%s`\n", rep.Harness)
+	}
 	fmt.Fprintf(&b, "- **Scenario**: `%s`\n", rep.Scenario)
 	fmt.Fprintf(&b, "- **Trials per modality**: %d\n", rep.Trials)
 	fmt.Fprintf(&b, "- **Timestamp**: %s\n\n", rep.Timestamp.Format(time.RFC3339))

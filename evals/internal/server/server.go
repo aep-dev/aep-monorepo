@@ -131,6 +131,22 @@ func (es *EvalServer) DirectGet(path string) (int, []byte, error) {
 	return res.StatusCode, body, nil
 }
 
+// DirectPost sends a POST request directly to the underlying aepbase handler
+// without recording the call in the agent's HTTP trace. Used to pre-seed state.
+func (es *EvalServer) DirectPost(path string, payload []byte) (int, []byte, error) {
+	req := httptest.NewRequest(http.MethodPost, es.URL+path, bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	es.rawHandler.ServeHTTP(rec, req)
+	res := rec.Result()
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return res.StatusCode, nil, err
+	}
+	return res.StatusCode, body, nil
+}
+
 // Close shuts down the HTTP server and closes the in-memory database.
 func (es *EvalServer) Close() {
 	if es.httpServer != nil {

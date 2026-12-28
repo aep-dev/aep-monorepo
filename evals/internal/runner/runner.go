@@ -66,7 +66,7 @@ func Run(ctx context.Context, cfg Config) (report.EvalReport, error) {
 		}
 	}
 
-	return report.Build(cfg.Harness.Name(), cfg.Model, cfg.Scenario.Name, cfg.Trials, cfg.Modalities, results), nil
+	return report.Build(cfg.Harness.Name(), harness.DetectVersion(ctx, cfg.Harness), cfg.Model, cfg.Scenario.Name, cfg.Trials, cfg.Modalities, results), nil
 }
 
 func runSingleTrial(ctx context.Context, cfg Config, mod scenario.Modality, trial int) (report.TrialResult, error) {
@@ -80,6 +80,12 @@ func runSingleTrial(ctx context.Context, cfg Config, mod scenario.Modality, tria
 		return tr, fmt.Errorf("start eval server: %w", err)
 	}
 	defer srv.Close()
+
+	if cfg.Scenario.Seed != nil {
+		if err := cfg.Scenario.Seed(srv); err != nil {
+			return tr, fmt.Errorf("seed scenario state: %w", err)
+		}
+	}
 
 	workDir, err := os.MkdirTemp("", fmt.Sprintf("aep-eval-%s-%d-*", mod, trial))
 	if err != nil {

@@ -47,13 +47,14 @@ func TestBuildAndRenderMarkdown(t *testing.T) {
 		},
 	}
 
-	rep := Build("agy", "", "book-crud", 1, []scenario.Modality{scenario.ModalityREST, scenario.ModalityCLI}, results)
+	rep := Build("agy", "1.6.4", "", "book-crud", 1, []scenario.Modality{scenario.ModalityREST, scenario.ModalityCLI}, results)
 	if rep.Model != "gemini-test" {
 		t.Fatalf("model = %q, want gemini-test", rep.Model)
 	}
 	md := RenderMarkdown(rep)
 	for _, want := range []string{
 		"- **Model**: `gemini-test`",
+		"- **Harness**: `agy` (`1.6.4`)",
 		"| `rest` | 1/1 | 100.0% | 12,800 (10,000 / 2,000 / 800) | 6 | 7 (1) | 12.5s |",
 		"| `aepcli` | 1/1 | 100.0% | 6,000 (4,000 / 1,500 / 500) | 4 | 6 (0) | 8.2s |",
 	} {

@@ -30,7 +30,7 @@ Run from the monorepo root via `just eval` (or directly via `bazel run //evals/c
 ```bash
 just eval \
   --harness <agy|claude|codex|pi> \
-  --scenario <book-crud|bookstore-nested> \
+  --scenario <book-crud|bookstore-nested|bookstore-triage> \
   --trials <1|3> \
   --out-md evals/results/latest.md \
   --out-json evals/results/latest.json
