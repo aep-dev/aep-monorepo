@@ -12,6 +12,7 @@ go_library(
     deps = [
         "//aepgen/internal/config",
         "//aepgen/internal/docs/overlay",
+        "//aepgen/internal/examples",
         "//aepgen/internal/gen",
         "//aepgen/internal/gen/golang",
         "//aepgen/internal/gen/terraform",

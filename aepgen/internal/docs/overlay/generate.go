@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
 	"gopkg.in/yaml.v3"
 )
@@ -52,12 +53,24 @@ func Generate(spec *model.Spec, rawOpenAPIJSON []byte, opts Options) (*Result, e
 		return nil, fmt.Errorf("parsing raw OpenAPI JSON: %w", err)
 	}
 
+	normalizedPrefix := NormalizePathPrefix(opts.PathPrefix)
+	catalog := opts.Examples
+	if catalog == nil && (!opts.DisableExamples || (!opts.DisableCodeSamples && len(opts.CodeSamples) > 0)) {
+		catalog, err = examples.Build(spec, rawOpenAPIJSON, examples.BuildOptions{
+			PathPrefix: normalizedPrefix,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("building examples catalog: %w", err)
+		}
+	}
+
 	g := &generator{
 		spec:                spec,
 		rawDoc:              rawDoc,
+		catalog:             catalog,
 		opts:                opts,
 		isOAS32:             oasVersion == OASVersion32,
-		pathPrefix:          NormalizePathPrefix(opts.PathPrefix),
+		pathPrefix:          normalizedPrefix,
 		usedBadgeTags:       make(map[string]bool),
 		resourceByKey:       make(map[string]*model.Resource),
 		resourceByType:      make(map[string]*model.Resource),
@@ -74,19 +87,27 @@ func Generate(spec *model.Spec, rawOpenAPIJSON []byte, opts Options) (*Result, e
 	}
 	g.indexResourceTypes()
 
-	doc := g.build()
+	doc, err := g.build()
+	if err != nil {
+		return nil, err
+	}
 	var yamlBytes []byte
 	if len(doc.Actions) > 0 {
-		var err error
 		yamlBytes, err = marshalYAML(doc)
 		if err != nil {
 			return nil, fmt.Errorf("encoding overlay YAML: %w", err)
 		}
 	}
 
+	var diags []examples.Diagnostic
+	if catalog != nil && len(catalog.Diagnostics) > 0 {
+		diags = append([]examples.Diagnostic(nil), catalog.Diagnostics...)
+	}
+
 	return &Result{
 		Overlay:     doc,
 		OverlayYAML: yamlBytes,
+		Diagnostics: diags,
 	}, nil
 }
 
@@ -104,6 +125,7 @@ func NormalizePathPrefix(prefix string) string {
 type generator struct {
 	spec                *model.Spec
 	rawDoc              map[string]any
+	catalog             *examples.Catalog
 	opts                Options
 	isOAS32             bool
 	pathPrefix          string
@@ -141,7 +163,7 @@ func (g *generator) indexResourceTypes() {
 	}
 }
 
-func (g *generator) build() *Document {
+func (g *generator) build() (*Document, error) {
 	version := strings.TrimSpace(g.spec.Version)
 	if version == "" {
 		version = "1.0.0"
@@ -153,7 +175,10 @@ func (g *generator) build() *Document {
 
 	// Build operation actions first so we know which OAS 3.2 badge tags are
 	// actually referenced by operations before constructing the root tags list.
-	opActions := g.buildOperationActions()
+	opActions, err := g.buildOperationActions()
+	if err != nil {
+		return nil, err
+	}
 	rootActions := g.buildRootNavigationActions()
 	schemaActions := g.buildSchemaActions()
 
@@ -169,7 +194,7 @@ func (g *generator) build() *Document {
 			Version: version,
 		},
 		Actions: actions,
-	}
+	}, nil
 }
 
 // buildRootNavigationActions emits Pass 1 root tags (and x-tagGroups in OAS 3.1).
@@ -472,10 +497,10 @@ type opSpec struct {
 	listMethod    *model.ListMethod
 }
 
-func (g *generator) buildOperationActions() []Action {
+func (g *generator) buildOperationActions() ([]Action, error) {
 	pathsObj, ok := g.rawDoc["paths"].(map[string]any)
 	if !ok || len(pathsObj) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	var candidates []opSpec
@@ -583,27 +608,34 @@ func (g *generator) buildOperationActions() []Action {
 		if rawOp == nil {
 			continue
 		}
-		update, arrayRemovals := g.buildOperationUpdate(c, rawOp)
-		if len(update) == 0 {
-			continue
+		update, arrayRemovals, err := g.buildOperationUpdate(c, rawOp)
+		if err != nil {
+			return nil, err
 		}
-		for _, propName := range arrayRemovals {
+		if len(update) > 0 {
+			for _, propName := range arrayRemovals {
+				actions = append(actions, Action{
+					Target:      jsonPath("paths", c.pathKey, c.httpMethod, propName),
+					Description: fmt.Sprintf("Clear existing %s on %s %s before replacing", propName, strings.ToUpper(c.httpMethod), c.pathKey),
+					Remove:      true,
+				})
+			}
 			actions = append(actions, Action{
-				Target:      jsonPath("paths", c.pathKey, c.httpMethod, propName),
-				Description: fmt.Sprintf("Clear existing %s on %s %s before replacing", propName, strings.ToUpper(c.httpMethod), c.pathKey),
-				Remove:      true,
+				Target:      jsonPath("paths", c.pathKey, c.httpMethod),
+				Description: fmt.Sprintf("Enrich %s %s (%s)", strings.ToUpper(c.httpMethod), c.pathKey, c.summaryTitle()),
+				Update:      update,
 			})
 		}
-		actions = append(actions, Action{
-			Target:      jsonPath("paths", c.pathKey, c.httpMethod),
-			Description: fmt.Sprintf("Enrich %s %s (%s)", strings.ToUpper(c.httpMethod), c.pathKey, c.summaryTitle()),
-			Update:      update,
-		})
+
+		// Pass 4: Projected request/response JSON `example` payloads (non-destructive).
+		if exActions := g.buildOperationExampleActions(c, rawOp); len(exActions) > 0 {
+			actions = append(actions, exActions...)
+		}
 	}
-	return actions
+	return actions, nil
 }
 
-func (g *generator) buildOperationUpdate(c opSpec, rawOp map[string]any) (map[string]any, []string) {
+func (g *generator) buildOperationUpdate(c opSpec, rawOp map[string]any) (map[string]any, []string, error) {
 	update := make(map[string]any)
 	var arrayRemovals []string
 
@@ -651,7 +683,173 @@ func (g *generator) buildOperationUpdate(c opSpec, rawOp map[string]any) (map[st
 		}
 	}
 
-	return update, arrayRemovals
+	// Pass 5: Multi-surface x-codeSamples rendered from Example IR.
+	if !g.opts.DisableCodeSamples && len(g.opts.CodeSamples) > 0 && g.catalog != nil {
+		if opEx := g.catalog.ForOperation(c.pathKey, c.httpMethod); opEx != nil {
+			var generated []*examples.Snippet
+			for _, target := range g.opts.CodeSamples {
+				if target.Renderer == nil {
+					continue
+				}
+				snip, err := target.Renderer.RenderSnippet(g.spec, opEx, target.Options)
+				if err != nil {
+					return nil, nil, fmt.Errorf("rendering %s snippet for %s %s: %w", target.Renderer.Name(), strings.ToUpper(c.httpMethod), c.pathKey, err)
+				}
+				if snip != nil && strings.TrimSpace(snip.Source) != "" {
+					generated = append(generated, snip)
+				}
+			}
+			if len(generated) > 0 {
+				mergedSamples := mergeCodeSamples(rawOp["x-codeSamples"], generated)
+				if !reflect.DeepEqual(rawOp["x-codeSamples"], mergedSamples) {
+					if _, exists := rawOp["x-codeSamples"]; exists {
+						arrayRemovals = append(arrayRemovals, "x-codeSamples")
+					}
+					update["x-codeSamples"] = mergedSamples
+				}
+			}
+		}
+	}
+
+	return update, arrayRemovals, nil
+}
+
+// buildOperationExampleActions emits Pass 4 non-destructive `example` payloads
+// on requestBody and 2xx response media types derived from human-authored
+// resource examples.
+func (g *generator) buildOperationExampleActions(c opSpec, rawOp map[string]any) []Action {
+	if g.opts.DisableExamples || g.catalog == nil {
+		return nil
+	}
+	opEx := g.catalog.ForOperation(c.pathKey, c.httpMethod)
+	if opEx == nil {
+		return nil
+	}
+
+	var actions []Action
+
+	// Request body example (only when neither `example` nor `examples` exists).
+	if opEx.RequestBody != nil {
+		if rb, ok := rawOp["requestBody"].(map[string]any); ok {
+			if content, ok := rb["content"].(map[string]any); ok {
+				if ct := pickMediaTypeKey(content, opEx.ContentType); ct != "" {
+					if media, ok := content[ct].(map[string]any); ok && !hasExistingExample(media) {
+						actions = append(actions, Action{
+							Target:      jsonPath("paths", c.pathKey, c.httpMethod, "requestBody", "content", ct),
+							Description: fmt.Sprintf("Add projected request example for %s %s", strings.ToUpper(c.httpMethod), c.pathKey),
+							Update: map[string]any{
+								"example": opEx.RequestBody.ToJSONValue(),
+							},
+						})
+					}
+				}
+			}
+		}
+	}
+
+	// 2xx response example (only when neither `example` nor `examples` exists).
+	if opEx.ResponseBody != nil && opEx.ResponseStatus != "" {
+		if resps, ok := rawOp["responses"].(map[string]any); ok {
+			if respObj, ok := resps[opEx.ResponseStatus].(map[string]any); ok {
+				if content, ok := respObj["content"].(map[string]any); ok {
+					if ct := pickMediaTypeKey(content, "application/json"); ct != "" {
+						if media, ok := content[ct].(map[string]any); ok && !hasExistingExample(media) {
+							actions = append(actions, Action{
+								Target:      jsonPath("paths", c.pathKey, c.httpMethod, "responses", opEx.ResponseStatus, "content", ct),
+								Description: fmt.Sprintf("Add projected %s response example for %s %s", opEx.ResponseStatus, strings.ToUpper(c.httpMethod), c.pathKey),
+								Update: map[string]any{
+									"example": opEx.ResponseBody.ToJSONValue(),
+								},
+							})
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return actions
+}
+
+func hasExistingExample(media map[string]any) bool {
+	if _, ok := media["example"]; ok {
+		return true
+	}
+	if _, ok := media["examples"]; ok {
+		return true
+	}
+	return false
+}
+
+func pickMediaTypeKey(content map[string]any, preferred string) string {
+	if len(content) == 0 {
+		return ""
+	}
+	if preferred != "" {
+		if _, ok := content[preferred]; ok {
+			return preferred
+		}
+	}
+	if _, ok := content["application/json"]; ok {
+		return "application/json"
+	}
+	keys := make([]string, 0, len(content))
+	for k := range content {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys[0]
+}
+
+// mergeCodeSamples preserves all existing author x-codeSamples (including any
+// unknown fields) and appends generated snippets whose label is not already present.
+func mergeCodeSamples(existingRaw any, additions []*examples.Snippet) []any {
+	var out []any
+	seen := make(map[string]bool)
+	if list, ok := existingRaw.([]any); ok {
+		for _, item := range list {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			key := codeSampleKey(stringVal(m["label"]), stringVal(m["lang"]))
+			if key != "" {
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+			}
+			out = append(out, cloneMap(m))
+		}
+	}
+	for _, s := range additions {
+		if s == nil || strings.TrimSpace(s.Source) == "" {
+			continue
+		}
+		key := codeSampleKey(s.Label, s.Lang)
+		if key != "" && seen[key] {
+			continue
+		}
+		if key != "" {
+			seen[key] = true
+		}
+		entry := map[string]any{
+			"lang":   s.Lang,
+			"source": s.Source,
+		}
+		if s.Label != "" {
+			entry["label"] = s.Label
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func codeSampleKey(label, lang string) string {
+	if l := strings.TrimSpace(label); l != "" {
+		return strings.ToLower(l)
+	}
+	return strings.ToLower(strings.TrimSpace(lang))
 }
 
 func (g *generator) computeOperationBadges(c opSpec) ([]Badge, []string) {

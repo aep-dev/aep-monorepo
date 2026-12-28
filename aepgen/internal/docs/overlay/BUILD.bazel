@@ -10,6 +10,7 @@ go_library(
     importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/docs/overlay",
     visibility = ["//aepgen:__subpackages__"],
     deps = [
+        "//aepgen/internal/examples",
         "//aepgen/internal/model",
         "@in_gopkg_yaml_v3//:yaml_v3",
     ],
@@ -17,9 +18,15 @@ go_library(
 
 go_test(
     name = "overlay_test",
-    srcs = ["overlay_test.go"],
+    srcs = [
+        "examples_overlay_test.go",
+        "overlay_test.go",
+    ],
     embed = [":overlay"],
     deps = [
+        "//aepgen/internal/examples",
+        "//aepgen/internal/gen/golang",
+        "//aepgen/internal/gen/terraform",
         "//aepgen/internal/loader",
         "//aepgen/internal/model",
         "@com_github_ghodss_yaml//:yaml",

@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "examples",
+    srcs = [
+        "build.go",
+        "render_aepcli.go",
+        "render_curl.go",
+        "types.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/examples",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = ["//aepgen/internal/model"],
+)
+
+go_test(
+    name = "examples_test",
+    srcs = ["examples_test.go"],
+    deps = [
+        ":examples",
+        "//aepgen/internal/loader",
+        "//aepgen/internal/model",
+        "@com_github_ghodss_yaml//:yaml",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

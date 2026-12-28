@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/manifest"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
 )
@@ -28,6 +29,9 @@ type Options struct {
 	GoSDKModule string
 	// Version is the initial package/provider version string (default "0.1.0").
 	Version string
+	// Examples optionally supplies human-authored, typed operation examples
+	// extracted from the source OpenAPI spec for generated library documentation.
+	Examples *examples.Catalog
 }
 
 // Generator emits files for a single target language/platform from a lowered *model.Spec.
@@ -62,6 +66,17 @@ func Get(name string) (Generator, error) {
 		return nil, fmt.Errorf("unknown target %q (available: %s)", name, strings.Join(avail, ", "))
 	}
 	return g, nil
+}
+
+// GetSnippetRenderer looks up a registered target generator by name and returns
+// it as an examples.SnippetRenderer if it implements snippet rendering.
+func GetSnippetRenderer(name string) (examples.SnippetRenderer, bool) {
+	g, err := Get(name)
+	if err != nil {
+		return nil, false
+	}
+	sr, ok := g.(examples.SnippetRenderer)
+	return sr, ok
 }
 
 // List returns the sorted list of registered target names.

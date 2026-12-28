@@ -10,6 +10,7 @@ go_library(
         "render_provider.go",
         "render_resource.go",
         "schema_types.go",
+        "snippets.go",
         "templates.go",
     ],
     embedsrcs = [
@@ -41,6 +42,7 @@ go_library(
     importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/terraform",
     visibility = ["//aepgen:__subpackages__"],
     deps = [
+        "//aepgen/internal/examples",
         "//aepgen/internal/gen",
         "//aepgen/internal/gen/golang",
         "//aepgen/internal/manifest",
@@ -51,12 +53,18 @@ go_library(
 
 go_test(
     name = "terraform_test",
-    srcs = ["generator_test.go"],
+    srcs = [
+        "generator_test.go",
+        "snippets_test.go",
+    ],
     deps = [
         ":terraform",
+        "//aepgen/internal/examples",
         "//aepgen/internal/gen",
+        "//aepgen/internal/loader",
         "//aepgen/internal/manifest",
         "//aepgen/internal/model",
+        "@com_github_ghodss_yaml//:yaml",
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",
     ],

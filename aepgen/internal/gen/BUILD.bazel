@@ -6,6 +6,7 @@ go_library(
     importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen",
     visibility = ["//aepgen:__subpackages__"],
     deps = [
+        "//aepgen/internal/examples",
         "//aepgen/internal/manifest",
         "//aepgen/internal/model",
     ],

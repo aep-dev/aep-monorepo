@@ -3,6 +3,8 @@
 // platforms such as Scalar, Mintlify, Redocly, ReadMe, Fern, and Bump.sh.
 package overlay
 
+import "github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
+
 // Supported target OpenAPI versions for emitted overlay metadata.
 const (
 	// OASVersion32 emits native OpenAPI 3.2 Tag fields (parent, summary, kind)
@@ -57,6 +59,13 @@ type Badge struct {
 	Position string `yaml:"position,omitempty" json:"position,omitempty"`
 }
 
+// SnippetTarget pairs a target examples.SnippetRenderer with its rendering options
+// for Pass 5 x-codeSamples emission.
+type SnippetTarget struct {
+	Renderer examples.SnippetRenderer
+	Options  examples.SnippetOptions
+}
+
 // Options configures OpenAPI documentation overlay generation.
 type Options struct {
 	// OASVersion selects whether to emit OpenAPI 3.2 enhanced tag fields ("3.2", default)
@@ -72,6 +81,15 @@ type Options struct {
 	// DisableSchemaAnnotations suppresses schema property enrichments (x-order, readOnly/writeOnly,
 	// x-sensitive-data, Immutable notes, and resource reference notes).
 	DisableSchemaAnnotations bool
+	// Examples optionally supplies a pre-built *examples.Catalog. When nil and
+	// Pass 4 or Pass 5 is enabled, Generate builds a catalog automatically.
+	Examples *examples.Catalog
+	// CodeSamples lists ordered snippet targets rendered into operation x-codeSamples (Pass 5).
+	CodeSamples []SnippetTarget
+	// DisableExamples suppresses Pass 4 projected operation request/response `example` payloads.
+	DisableExamples bool
+	// DisableCodeSamples suppresses Pass 5 operation `x-codeSamples` generation.
+	DisableCodeSamples bool
 }
 
 // Result holds the generated OpenAPI Overlay and its serialized YAML representation.
@@ -81,6 +99,8 @@ type Result struct {
 	// OverlayYAML is the deterministic YAML encoding of Overlay, or nil when
 	// Overlay.Actions is empty (OpenAPI Overlay 1.0.0 requires actions minItems: 1).
 	OverlayYAML []byte
+	// Diagnostics reports any warnings or errors encountered while extracting examples.
+	Diagnostics []examples.Diagnostic
 }
 
 // HasActions reports whether the generated overlay contains at least one action.
