@@ -13,6 +13,7 @@
 - [aepc](aepc): Resource-oriented compiler and code generator for AEP services, protocol buffers, and OpenAPI specifications.
 - [aepcli](aepcli): Dynamic command-line interface tool generated from OpenAPI definitions for AEP APIs.
 - [api-linter](api-linter): Protocol buffer linter enforcing AEP design rules and naming standards.
+- [site-generator](site-generator): Astro/Starlight static site generator for [aep.dev](https://aep.dev).
 
 ## Getting Started
 
@@ -49,10 +50,11 @@
 - TypeScript library graft design document: [DESIGN/2026-09-01-aep-lib-ts-grafting.md](DESIGN/2026-09-01-aep-lib-ts-grafting.md)
 - aepbase graft design document: [DESIGN/2026-10-23-aepbase-grafting.md](DESIGN/2026-10-23-aepbase-grafting.md)
 - aep-mcp-server graft design document: [DESIGN/2026-12-27-aep-mcp-server-grafting.md](DESIGN/2026-12-27-aep-mcp-server-grafting.md)
+- site-generator graft design document: [DESIGN/2026-12-28-site-generator-grafting.md](DESIGN/2026-12-28-site-generator-grafting.md)
 
 ## License
 
-- The root monorepo, `aep-lib-go`, `aep-lib-ts`, `aep-mcp-server`, `aepcli`, `aepc`, and `api-linter` are licensed under the [Apache-2.0 License](LICENSE).
+- The root monorepo, `aep-lib-go`, `aep-lib-ts`, `aep-mcp-server`, `aepcli`, `aepc`, `api-linter`, and `site-generator` are licensed under the [Apache-2.0 License](LICENSE).
 - `aep-e2e-validator` is licensed under the [MIT License](aep-e2e-validator/LICENSE).
 - `aepbase` is licensed under the [MIT License](aepbase/LICENSE).
 
