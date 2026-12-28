@@ -1,11 +1,14 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { fetchOpenAPI, OpenAPIImpl } from "./common/openapi/openapi.js";
-import { APIClient } from "./common/api/api.js";
-import { OpenAPI as OpenAPIType, Resource } from "./common/api/types.js";
+import {
+  APIClient,
+  Client,
+  fetchOpenAPI,
+  OpenAPI as OpenAPIType,
+  Resource,
+} from "@aep_dev/aep-lib-ts";
 import { BuildCreateTool, BuildDeleteTool, BuildResource, BuildUpdateTool, BuildListTool, BuildGetTool } from "./schema.js";
 
 import axios from "axios";
-import { Client } from "./common/client/client.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema,
@@ -30,7 +33,6 @@ export async function main() {
   const headers: Record<string, string> = JSON.parse(argv.headers);
 
   const openapi = await fetchOpenAPI(openapiUrl);
-  const oas = new OpenAPIImpl(openapi as OpenAPIType);
 
   const a = await APIClient.fromOpenAPI(openapi as OpenAPIType, "", prefix);
 

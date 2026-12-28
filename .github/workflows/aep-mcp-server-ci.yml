@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'aep-mcp-server/**'
+      - 'aep-lib-ts/**'
       - '.github/workflows/aep-mcp-server-*.yml'
   pull_request:
     branches: [main]
     paths:
       - 'aep-mcp-server/**'
+      - 'aep-lib-ts/**'
       - '.github/workflows/aep-mcp-server-*.yml'
 
 jobs:

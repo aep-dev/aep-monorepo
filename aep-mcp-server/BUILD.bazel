@@ -5,7 +5,9 @@ sh_test(
         "src/**/*",
         "*.json",
         "*.js",
-    ]),
+    ]) + [
+        "//aep-lib-ts:srcs",
+    ],
     tags = [
         "local",
         "no-sandbox",
@@ -20,7 +22,9 @@ sh_binary(
         "src/**/*",
         "*.json",
         "*.js",
-    ]),
+    ]) + [
+        "//aep-lib-ts:srcs",
+    ],
     visibility = ["//visibility:public"],
 )
 

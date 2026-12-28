@@ -1,4 +1,4 @@
-import { Resource, APISchema } from "./common/api/types.js";
+import { Resource } from "@aep_dev/aep-lib-ts";
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
 
 export function BuildCreateTool(resource: Resource, resourceName: string): Tool {
