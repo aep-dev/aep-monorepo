@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "server",
+    srcs = ["server.go"],
+    importpath = "github.com/aep-dev/aep-monorepo/evals/internal/server",
+    visibility = ["//evals:__subpackages__"],
+    deps = [
+        "//aepbase/pkg/aepbase",
+        "//aepbase/pkg/db",
+        "//aepbase/pkg/meta",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = ["server_test.go"],
+    embed = [":server"],
+    deps = [
+        "//aep-lib-go/pkg/openapi",
+        "//aepbase/pkg/meta",
+    ],
+)

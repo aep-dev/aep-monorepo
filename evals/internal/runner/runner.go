@@ -1,0 +1,118 @@
+package runner
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/aep-dev/aep-monorepo/evals/internal/harness"
+	"github.com/aep-dev/aep-monorepo/evals/internal/report"
+	"github.com/aep-dev/aep-monorepo/evals/internal/scenario"
+	"github.com/aep-dev/aep-monorepo/evals/internal/server"
+)
+
+// Config controls an eval suite execution.
+type Config struct {
+	Scenario       scenario.Scenario
+	Modalities     []scenario.Modality
+	Trials         int
+	Harness        harness.Harness
+	Model          string
+	AepCLIBin      string
+	MCPServerBin   string
+	NodeBin        string
+	Timeout        time.Duration
+	ProgressWriter io.Writer
+}
+
+// Run executes all configured modalities and trials and returns the aggregated EvalReport.
+func Run(ctx context.Context, cfg Config) (report.EvalReport, error) {
+	if cfg.Trials <= 0 {
+		cfg.Trials = 1
+	}
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = 3 * time.Minute
+	}
+	if cfg.NodeBin == "" {
+		cfg.NodeBin = "node"
+	}
+	if len(cfg.Modalities) == 0 {
+		cfg.Modalities = scenario.AllModalities()
+	}
+
+	var results []report.TrialResult
+	for _, mod := range cfg.Modalities {
+		for trial := 1; trial <= cfg.Trials; trial++ {
+			if cfg.ProgressWriter != nil {
+				fmt.Fprintf(cfg.ProgressWriter, "[aep-eval] Running scenario=%s modality=%s trial=%d/%d harness=%s...\n",
+					cfg.Scenario.Name, mod, trial, cfg.Trials, cfg.Harness.Name())
+			}
+
+			tr, err := runSingleTrial(ctx, cfg, mod, trial)
+			if err != nil {
+				tr.Error = err.Error()
+			}
+			results = append(results, tr)
+
+			if cfg.ProgressWriter != nil {
+				fmt.Fprintf(cfg.ProgressWriter, "[aep-eval] Finished modality=%s trial=%d/%d passed=%v score=%.1f%% tokens=%d http=%d(err=%d) time=%.1fs\n",
+					mod, trial, cfg.Trials, tr.Grade.Passed, tr.Grade.Score,
+					tr.Run.Usage.TotalTokens, tr.Grade.HTTPCalls, tr.Grade.HTTPErrorCalls,
+					tr.Run.Duration.Seconds())
+			}
+		}
+	}
+
+	return report.Build(cfg.Harness.Name(), cfg.Model, cfg.Scenario.Name, cfg.Trials, cfg.Modalities, results), nil
+}
+
+func runSingleTrial(ctx context.Context, cfg Config, mod scenario.Modality, trial int) (report.TrialResult, error) {
+	tr := report.TrialResult{
+		Modality: mod,
+		Trial:    trial,
+	}
+
+	srv, err := server.Start(cfg.Scenario.Definitions...)
+	if err != nil {
+		return tr, fmt.Errorf("start eval server: %w", err)
+	}
+	defer srv.Close()
+
+	workDir, err := os.MkdirTemp("", fmt.Sprintf("aep-eval-%s-%d-*", mod, trial))
+	if err != nil {
+		return tr, fmt.Errorf("create temp workdir: %w", err)
+	}
+	defer os.RemoveAll(workDir)
+
+	req := harness.RunRequest{
+		Prompt:   cfg.Scenario.BuildPrompt(mod, srv.URL, srv.OpenAPIURL, cfg.AepCLIBin),
+		Model:    cfg.Model,
+		WorkDir:  workDir,
+		Modality: mod,
+		Timeout:  cfg.Timeout,
+	}
+
+	switch mod {
+	case scenario.ModalityCLI:
+		if cfg.AepCLIBin != "" {
+			req.ExtraPATHDirs = []string{filepath.Dir(cfg.AepCLIBin)}
+		}
+	case scenario.ModalityMCP:
+		if cfg.MCPServerBin == "" {
+			return tr, fmt.Errorf("mcp modality requires --mcp-server path to aep-mcp-server/src/bin.js")
+		}
+		req.MCPServer = &harness.MCPServerConfig{
+			Name:    "aep",
+			Command: cfg.NodeBin,
+			Args:    []string{cfg.MCPServerBin, "--openapi-url=" + srv.OpenAPIURL},
+		}
+	}
+
+	runRes, runErr := cfg.Harness.Run(ctx, req)
+	tr.Run = runRes
+	tr.Grade = cfg.Scenario.Grade(srv, runRes.FinalOutput)
+	return tr, runErr
+}

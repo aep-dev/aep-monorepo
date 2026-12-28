@@ -1,0 +1,25 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "runner",
+    srcs = ["runner.go"],
+    importpath = "github.com/aep-dev/aep-monorepo/evals/internal/runner",
+    visibility = ["//evals:__subpackages__"],
+    deps = [
+        "//evals/internal/harness",
+        "//evals/internal/report",
+        "//evals/internal/scenario",
+        "//evals/internal/server",
+    ],
+)
+
+go_test(
+    name = "runner_test",
+    srcs = ["runner_test.go"],
+    embed = [":runner"],
+    deps = [
+        "//evals/internal/harness",
+        "//evals/internal/report",
+        "//evals/internal/scenario",
+    ],
+)

@@ -1,0 +1,22 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "harness",
+    srcs = [
+        "agy.go",
+        "claude.go",
+        "codex.go",
+        "harness.go",
+        "mock.go",
+        "pi.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/evals/internal/harness",
+    visibility = ["//evals:__subpackages__"],
+    deps = ["//evals/internal/scenario"],
+)
+
+go_test(
+    name = "harness_test",
+    srcs = ["harness_test.go"],
+    embed = [":harness"],
+)
