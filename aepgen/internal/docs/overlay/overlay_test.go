@@ -419,17 +419,30 @@ func TestGenerateOAS32AndApply(t *testing.T) {
 	assert.Equal(t, "2.0.0", res.Overlay.Info.Version)
 	assert.NotEmpty(t, res.OverlayYAML)
 
+	// Because the source spec already defines root `tags`, the overlay must emit
+	// a preceding `remove: true` action on `$['tags']` before updating `$`.
+	require.GreaterOrEqual(t, len(res.Overlay.Actions), 2)
+	assert.Equal(t, "$['tags']", res.Overlay.Actions[0].Target)
+	assert.True(t, res.Overlay.Actions[0].Remove)
+	assert.Equal(t, "$", res.Overlay.Actions[1].Target)
+
 	merged, err := ApplyToMap(rawJSON, res.Overlay)
 	require.NoError(t, err)
 
-	// 1. Verify root nested OAS 3.2 tags + custom "health" tag preserved.
+	// 1. Verify root nested OAS 3.2 tags + custom "health" tag preserved without duplication.
 	rawTags, ok := merged["tags"].([]any)
 	require.True(t, ok)
 	tagsByName := map[string]map[string]any{}
+	healthCount := 0
 	for _, item := range rawTags {
 		m := item.(map[string]any)
-		tagsByName[m["name"].(string)] = m
+		name := m["name"].(string)
+		if name == "health" {
+			healthCount++
+		}
+		tagsByName[name] = m
 	}
+	assert.Equal(t, 1, healthCount, "existing custom tag must not be duplicated")
 
 	require.Contains(t, tagsByName, "publisher")
 	assert.Equal(t, "Publishers", tagsByName["publisher"]["summary"])
@@ -524,10 +537,10 @@ func TestGenerateOAS32AndApply(t *testing.T) {
 	schemas := merged["components"].(map[string]any)["schemas"].(map[string]any)
 	pubProps := schemas["publisher"].(map[string]any)["properties"].(map[string]any)
 
-	// Deterministic x-order: path (1) -> required display_name (2) -> optional api_secret (3), slug (4) -> etag (5).
-	assert.Equal(t, float64(1), pubProps["path"].(map[string]any)["x-order"])
-	assert.Equal(t, float64(2), pubProps["display_name"].(map[string]any)["x-order"])
-	assert.Equal(t, float64(5), pubProps["etag"].(map[string]any)["x-order"])
+	// Deterministic x-order decoded as exact int64: path (1) -> required display_name (2) -> optional api_secret (3), slug (4) -> etag (5).
+	assert.Equal(t, int64(1), pubProps["path"].(map[string]any)["x-order"])
+	assert.Equal(t, int64(2), pubProps["display_name"].(map[string]any)["x-order"])
+	assert.Equal(t, int64(5), pubProps["etag"].(map[string]any)["x-order"])
 
 	// INPUT_ONLY -> writeOnly + x-sensitive-data.
 	assert.Equal(t, true, pubProps["api_secret"].(map[string]any)["writeOnly"])
@@ -560,7 +573,8 @@ func TestGenerateOAS31CompatibilityMode(t *testing.T) {
 		assert.NotContains(t, m, "kind")
 	}
 
-	// Root x-tagGroups groups Publishers -> [publisher, book, book-edition] and Operations -> [operation].
+	// Root x-tagGroups groups Publishers -> [publisher, book, book-edition],
+	// Operations -> [operation], and preserves non-AEP custom tags in "Other".
 	rawGroups, ok := merged["x-tagGroups"].([]any)
 	require.True(t, ok)
 	groupsByName := map[string][]any{}
@@ -570,6 +584,7 @@ func TestGenerateOAS31CompatibilityMode(t *testing.T) {
 	}
 	assert.Equal(t, []any{"publisher", "book", "book-edition"}, groupsByName["Publishers"])
 	assert.Equal(t, []any{"operation"}, groupsByName["Operations"])
+	assert.Equal(t, []any{"health"}, groupsByName["Other"])
 
 	// Operation tags in OAS 3.1 mode must NOT include OAS 3.2 badge tags,
 	// while x-badges is still emitted.
@@ -577,6 +592,44 @@ func TestGenerateOAS31CompatibilityMode(t *testing.T) {
 	createBook := paths["/publishers/{publisher_id}/books"].(map[string]any)["post"].(map[string]any)
 	assert.Equal(t, []any{"book"}, createBook["tags"])
 	assert.NotEmpty(t, createBook["x-badges"])
+}
+
+func TestOAS31OperationParentedResourceNotDropped(t *testing.T) {
+	spec := &model.Spec{
+		Name:    "Test API",
+		Version: "1.0.0",
+		Resources: []*model.Resource{
+			{
+				Singular:    "operation",
+				Plural:      "operations",
+				IsOperation: true,
+				Patterns:    []model.Pattern{{Template: "operations/{operation_id}"}},
+			},
+			{
+				Singular: "audit-log",
+				Plural:   "audit-logs",
+				Parents:  []string{"operation"},
+				Patterns: []model.Pattern{{Template: "operations/{operation_id}/audit-logs/{audit_log_id}"}},
+			},
+		},
+	}
+	rawJSON := []byte(`{"openapi":"3.1.0","info":{"title":"Test API","version":"1.0.0"},"paths":{}}`)
+
+	res, err := Generate(spec, rawJSON, Options{OASVersion: OASVersion31})
+	require.NoError(t, err)
+
+	merged, err := ApplyToMap(rawJSON, res.Overlay)
+	require.NoError(t, err)
+
+	rawGroups := merged["x-tagGroups"].([]any)
+	var allGrouped []string
+	for _, g := range rawGroups {
+		for _, tag := range g.(map[string]any)["tags"].([]any) {
+			allGrouped = append(allGrouped, tag.(string))
+		}
+	}
+	assert.Contains(t, allGrouped, "audit-log", "operation-parented resource must remain visible in x-tagGroups")
+	assert.Contains(t, allGrouped, "operation")
 }
 
 func TestGenerateIsIdempotentAfterApply(t *testing.T) {
@@ -594,10 +647,8 @@ func TestGenerateIsIdempotentAfterApply(t *testing.T) {
 	second, err := Generate(spec, mergedJSON, Options{OASVersion: OASVersion32})
 	require.NoError(t, err)
 
-	// Only the root tags action should remain (no duplicate operation or schema actions!).
-	for _, act := range second.Overlay.Actions {
-		assert.Equal(t, "$", act.Target, "expected zero redundant operation/schema actions on second run, got %s", act.Target)
-	}
+	// True idempotency: zero actions emitted on the already-enriched spec.
+	assert.Empty(t, second.Overlay.Actions)
 
 	// Applying the second overlay yields identical merged YAML.
 	mergedFirstYAML, err := Apply(rawJSON, first.Overlay)
@@ -607,13 +658,252 @@ func TestGenerateIsIdempotentAfterApply(t *testing.T) {
 	assert.Equal(t, string(mergedFirstYAML), string(mergedSecondYAML))
 }
 
+func TestPreservesAuthorTagMetadataBadgeExtraFieldsAndPropertyAnnotations(t *testing.T) {
+	customSpec := `
+openapi: "3.1.0"
+info:
+  title: Custom API
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com
+tags:
+  - name: publisher
+    x-displayName: Author Publishers
+    summary: Author Publishers Summary
+    externalDocs:
+      url: https://docs.example.com/publishers
+      description: Publisher guide
+    x-custom-tag-ext: keep-me
+paths:
+  /publishers/{publisher_id}:
+    patch:
+      tags:
+        - custom-group
+      x-badges:
+        - name: Beta
+          color: gray
+          x-tooltip: Early access endpoint
+      parameters:
+        - name: publisher_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/publisher"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/publisher"
+components:
+  schemas:
+    publisher:
+      type: object
+      x-aep-resource:
+        type: bookstore.example.com/publisher
+        singular: publisher
+        plural: publishers
+        patterns:
+          - publishers/{publisher_id}
+      properties:
+        path:
+          type: string
+          readOnly: true
+          x-order: 99
+        slug:
+          type: string
+          x-order: 50
+          x-badges:
+            - name: Indexed
+              color: teal
+              x-icon: search
+          x-aep-field:
+            behavior:
+              - IMMUTABLE
+        created_at:
+          type: string
+          readOnly: true
+          x-aep-field:
+            behavior:
+              - OUTPUT_ONLY
+              - IMMUTABLE
+        api_secret:
+          type: string
+          x-sensitive-data: false
+          x-aep-field:
+            behavior:
+              - INPUT_ONLY
+        internal_note:
+          type: string
+          readOnly: false
+          x-aep-field:
+            behavior:
+              - OUTPUT_ONLY
+`
+	spec, rawJSON := loadTestSpec(t, customSpec, loader.Options{})
+	res, err := Generate(spec, rawJSON, Options{OASVersion: OASVersion32})
+	require.NoError(t, err)
+
+	// Preceding `remove: true` actions must exist for rewritten existing arrays.
+	targetsRemoved := map[string]bool{}
+	for _, act := range res.Overlay.Actions {
+		if act.Remove {
+			targetsRemoved[act.Target] = true
+		}
+	}
+	assert.True(t, targetsRemoved["$['tags']"])
+	assert.True(t, targetsRemoved["$['paths']['/publishers/{publisher_id}']['patch']['tags']"])
+	assert.True(t, targetsRemoved["$['paths']['/publishers/{publisher_id}']['patch']['x-badges']"])
+	assert.True(t, targetsRemoved["$['components']['schemas']['publisher']['properties']['slug']['x-badges']"])
+
+	merged, err := ApplyToMap(rawJSON, res.Overlay)
+	require.NoError(t, err)
+
+	// Author metadata on existing `publisher` root tag is preserved.
+	var pubTag map[string]any
+	for _, item := range merged["tags"].([]any) {
+		m := item.(map[string]any)
+		if m["name"] == "publisher" {
+			pubTag = m
+		}
+	}
+	require.NotNil(t, pubTag)
+	assert.Equal(t, "Author Publishers", pubTag["x-displayName"])
+	assert.Equal(t, "Author Publishers Summary", pubTag["summary"])
+	assert.Equal(t, "keep-me", pubTag["x-custom-tag-ext"])
+	extDocs := pubTag["externalDocs"].(map[string]any)
+	assert.Equal(t, "https://docs.example.com/publishers", extDocs["url"])
+
+	// Operation tags preserved without duplication; existing x-badges extra fields preserved.
+	patchOp := merged["paths"].(map[string]any)["/publishers/{publisher_id}"].(map[string]any)["patch"].(map[string]any)
+	assert.Equal(t, []any{"custom-group", "publisher", badgeTagETag}, patchOp["tags"])
+	// PATCH with application/json (not application/merge-patch+json) uses accurate callout.
+	assert.Contains(t, patchOp["description"], "Partial Update (AEP-134)")
+	assert.NotContains(t, patchOp["description"], "application/merge-patch+json")
+
+	opBadges := patchOp["x-badges"].([]any)
+	require.Len(t, opBadges, 2)
+	assert.Equal(t, "Beta", opBadges[0].(map[string]any)["name"])
+	assert.Equal(t, "Early access endpoint", opBadges[0].(map[string]any)["x-tooltip"])
+	assert.Equal(t, "ETag", opBadges[1].(map[string]any)["name"])
+
+	// Explicit author property annotations preserved.
+	props := merged["components"].(map[string]any)["schemas"].(map[string]any)["publisher"].(map[string]any)["properties"].(map[string]any)
+	assert.Equal(t, int64(99), props["path"].(map[string]any)["x-order"])
+	assert.Equal(t, int64(50), props["slug"].(map[string]any)["x-order"])
+	assert.Equal(t, false, props["api_secret"].(map[string]any)["x-sensitive-data"])
+	assert.Equal(t, false, props["internal_note"].(map[string]any)["readOnly"])
+
+	// Existing property x-badges extra fields preserved alongside Immutable badge.
+	slugBadges := props["slug"].(map[string]any)["x-badges"].([]any)
+	require.Len(t, slugBadges, 2)
+	assert.Equal(t, "Indexed", slugBadges[0].(map[string]any)["name"])
+	assert.Equal(t, "search", slugBadges[0].(map[string]any)["x-icon"])
+	assert.Equal(t, "Immutable", slugBadges[1].(map[string]any)["name"])
+
+	// ReadOnly + Immutable field (`created_at`) does not receive Immutable badge or note.
+	assert.NotContains(t, props["created_at"].(map[string]any), "x-badges")
+	assert.NotContains(t, stringVal(props["created_at"].(map[string]any)["description"]), "Immutable after creation")
+}
+
+func TestResolveResourceReferenceVariantsAndCrossService(t *testing.T) {
+	refSpec := `
+openapi: "3.1.0"
+info:
+  title: Bookstore API
+  version: "1.0.0"
+servers:
+  - url: https://bookstore.example.com
+paths:
+  /publishers/{publisher_id}:
+    get:
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/publisher"
+  /publishers/{publisher_id}/books/{book_id}/editions/{book_edition_id}:
+    get:
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/book_edition"
+components:
+  schemas:
+    publisher:
+      type: object
+      x-aep-resource:
+        type: bookstore.example.com/publisher
+        singular: publisher
+        plural: publishers
+        patterns:
+          - publishers/{publisher_id}
+      properties:
+        path: { type: string, readOnly: true }
+        pascal_edition_ref:
+          type: string
+          x-aep-field:
+            resource_reference:
+              - bookstore.example.com/BookEdition
+        snake_edition_ref:
+          type: string
+          x-aep-field:
+            resource_reference:
+              - bookstore.example.com/book_edition
+        external_publisher_ref:
+          type: string
+          x-aep-field:
+            resource_reference:
+              - other-service.example.com/publisher
+    book_edition:
+      type: object
+      x-aep-resource:
+        type: bookstore.example.com/book-edition
+        singular: book-edition
+        plural: book-editions
+        patterns:
+          - publishers/{publisher_id}/books/{book_id}/editions/{book_edition_id}
+      properties:
+        path: { type: string, readOnly: true }
+`
+	spec, rawJSON := loadTestSpec(t, refSpec, loader.Options{})
+	res, err := Generate(spec, rawJSON, Options{OASVersion: OASVersion32})
+	require.NoError(t, err)
+
+	merged, err := ApplyToMap(rawJSON, res.Overlay)
+	require.NoError(t, err)
+
+	props := merged["components"].(map[string]any)["schemas"].(map[string]any)["publisher"].(map[string]any)["properties"].(map[string]any)
+	// PascalCase and snake_case local references resolve to local book-edition pattern.
+	assert.Contains(t, props["pascal_edition_ref"].(map[string]any)["description"], "`bookstore.example.com/BookEdition` (`publishers/{publisher_id}/books/{book_id}/editions/{book_edition_id}`)")
+	assert.Contains(t, props["snake_edition_ref"].(map[string]any)["description"], "`bookstore.example.com/book_edition` (`publishers/{publisher_id}/books/{book_id}/editions/{book_edition_id}`)")
+	// Cross-service reference does NOT falsely resolve to local publishers/{publisher_id}.
+	extDesc := props["external_publisher_ref"].(map[string]any)["description"].(string)
+	assert.Contains(t, extDesc, "`other-service.example.com/publisher`")
+	assert.NotContains(t, extDesc, "publishers/{publisher_id}")
+}
+
 func TestDisableFlagsAndPathPrefix(t *testing.T) {
 	prefixedYAML := strings.ReplaceAll(richBookstoreOpenAPI, "\n  /", "\n  /v1/")
 	spec, rawJSON := loadTestSpec(t, prefixedYAML, loader.Options{PathPrefix: "/v1"})
 
 	res, err := Generate(spec, rawJSON, Options{
 		OASVersion:               OASVersion32,
-		PathPrefix:               "/v1",
+		PathPrefix:               "v1/", // unnormalized input should normalize cleanly to "/v1"
 		DisableBadges:            true,
 		DisableDescriptions:      true,
 		DisableSchemaAnnotations: true,
@@ -636,7 +926,55 @@ func TestDisableFlagsAndPathPrefix(t *testing.T) {
 	assert.NotContains(t, pubProps["path"].(map[string]any), "x-order")
 }
 
-func TestApplyRemoveAndJSONPathParsing(t *testing.T) {
+func TestApplyUnmatchedTargetsAreNoOpAndLargeIntsPreserved(t *testing.T) {
+	base := []byte(`{
+		"openapi": "3.1.0",
+		"info": {"title": "Numeric Test", "version": "1.0.0"},
+		"components": {
+			"schemas": {
+				"limit": {
+					"type": "integer",
+					"maximum": 1000000,
+					"x-big-id": 9007199254740993
+				}
+			}
+		}
+	}`)
+
+	doc := &Document{
+		Overlay: SpecVersion,
+		Info:    Info{Title: "No-op & Int Test", Version: "1.0.0"},
+		Actions: []Action{
+			// Unmatched target must be a no-op and must NOT fabricate ghost paths/objects.
+			{
+				Target: "$['paths']['/does/not/exist']['get']",
+				Update: map[string]any{"summary": "Should not appear"},
+			},
+			{
+				Target: "$['info']",
+				Update: map[string]any{"x-count": int64(2000000)},
+			},
+		},
+	}
+
+	mergedMap, err := ApplyToMap(base, doc)
+	require.NoError(t, err)
+	assert.NotContains(t, mergedMap, "paths", "unmatched target must not fabricate missing objects")
+
+	limitSchema := mergedMap["components"].(map[string]any)["schemas"].(map[string]any)["limit"].(map[string]any)
+	assert.Equal(t, int64(1000000), limitSchema["maximum"])
+	assert.Equal(t, int64(9007199254740993), limitSchema["x-big-id"])
+
+	outYAML, err := Apply(base, doc)
+	require.NoError(t, err)
+	yamlStr := string(outYAML)
+	assert.Contains(t, yamlStr, "maximum: 1000000")
+	assert.Contains(t, yamlStr, "x-big-id: 9007199254740993")
+	assert.Contains(t, yamlStr, "x-count: 2000000")
+	assert.NotContains(t, yamlStr, "e+06")
+}
+
+func TestApplyRemoveAndRFC9535JSONPathParsing(t *testing.T) {
 	segs, err := parseJSONPath("$['paths']['/publishers/{publisher_id}/books/{book_id}:archive']['post']")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"paths", "/publishers/{publisher_id}/books/{book_id}:archive", "post"}, segs)
@@ -645,8 +983,34 @@ func TestApplyRemoveAndJSONPathParsing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"info", "title"}, dotSegs)
 
-	_, err = parseJSONPath("paths.foo")
-	assert.Error(t, err)
+	// RFC 9535 control character escaping round-trip.
+	weirdKey := "line1\nline2\tcol\r\b\f\x07'slash\\"
+	encoded := jsonPath("paths", weirdKey)
+	assert.NotContains(t, encoded, "\n")
+	assert.NotContains(t, encoded, "\t")
+	assert.Contains(t, encoded, `\u0007`)
+	decoded, err := parseJSONPath(encoded)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"paths", weirdKey}, decoded)
+
+	// RFC 9535 \uXXXX and UTF-16 surrogate pair unescaping.
+	unicodeSegs, err := parseJSONPath(`$['\u002frocket']['\ud83d\ude80']`)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/rocket", "🚀"}, unicodeSegs)
+
+	// Strict dot-member validation rejects hyphens, leading digits, and non-root expressions.
+	for _, bad := range []string{
+		"paths.foo",
+		"$.x-badges",
+		"$.123abc",
+		"$['unterminated",
+		"$['bad\\qescape']",
+		"$['raw\nnewline']",
+		"$['unpaired\\ud83d']",
+	} {
+		_, err := parseJSONPath(bad)
+		assert.Error(t, err, "expected error for invalid JSONPath %q", bad)
+	}
 
 	base := []byte(`{"openapi":"3.1.0","info":{"title":"Test","x-drop":"bye"}}`)
 	outYAML, err := Apply(base, &Document{

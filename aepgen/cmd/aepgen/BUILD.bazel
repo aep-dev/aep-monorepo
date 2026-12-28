@@ -33,11 +33,13 @@ go_test(
     srcs = ["root_test.go"],
     embed = [":aepgen_lib"],
     deps = [
+        "//aepgen/internal/docs/overlay",
         "//aepgen/internal/gen",
         "//aepgen/internal/manifest",
         "//aepgen/internal/model",
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",
+        "@in_gopkg_yaml_v3//:yaml_v3",
     ],
 )
 

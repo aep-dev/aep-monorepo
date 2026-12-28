@@ -37,9 +37,10 @@ func newDocsOverlayCommand() *cobra.Command {
 		Short: "Generate an OpenAPI Overlay v1.0.0 enriching an AEP spec for documentation platforms",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			normalizedPrefix := overlay.NormalizePathPrefix(pathPrefix)
 			loaded, err := loader.Load(args[0], loader.Options{
 				ServerURL:  serverURL,
-				PathPrefix: pathPrefix,
+				PathPrefix: normalizedPrefix,
 			})
 			if err != nil {
 				return err
@@ -53,9 +54,14 @@ func newDocsOverlayCommand() *cobra.Command {
 				return fmt.Errorf("obtaining OpenAPI JSON: %w", err)
 			}
 
+			overlayPrefix := ""
+			if loaded.SourceKind == loader.SourceKindOpenAPI {
+				overlayPrefix = normalizedPrefix
+			}
+
 			res, err := overlay.Generate(spec, rawOpenAPIJSON, overlay.Options{
 				OASVersion:               oasVersion,
-				PathPrefix:               pathPrefix,
+				PathPrefix:               overlayPrefix,
 				DisableBadges:            disableBadges,
 				DisableDescriptions:      disableDescriptions,
 				DisableSchemaAnnotations: disableSchemaAnnotations,

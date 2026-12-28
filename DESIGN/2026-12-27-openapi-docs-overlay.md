@@ -92,14 +92,14 @@ From a single human-authored resource example, `aepgen` builds one language-agno
 
 ## 3. What We Add in the Overlay (5 Enrichment Passes)
 
-All overlay actions are **deterministic** (sorted keys/tags/samples) and **non-destructive** (existing author-written `summary`, `example`/`examples`, `description` prose, and distinct `x-codeSamples` labels are preserved).
+All overlay actions are **deterministic** (sorted keys/tags/samples) and **non-destructive** (existing author-written `summary`, `example`/`examples`, `description` prose, tag metadata, property annotations, and distinct `x-codeSamples` labels are preserved). Whenever an existing array property (`tags`, `x-tagGroups`, `x-badges`) is rewritten, a preceding `remove: true` action is emitted before `update` so external OpenAPI Overlay 1.0.0 engines that concatenate array updates do not duplicate items.
 
 ### Pass 1: Operation Titles & Resource Hierarchy Navigation
 - **Operation `summary`:** Synthesizes readable titles (`Get Book`, `List Books`, `Create Book`, `Update Book`, `Apply Book`, `Delete Book`, `Archive Book`) when missing.
 - **Operation `tags`:** Assigns each operation to its canonical resource tag (`book`, `publisher`, `book-edition`) and isolates AEP-151 `operation` endpoints under `operation`.
 - **Nested root `tags[]`:**
-  - **OAS 3.2 mode (default, `--oas-version 3.2`):** Emits `summary`, `parent` (derived from `Resource.Parents` for single-parent resources so `Publishers → Books → Book Editions` nests automatically), `kind: nav`, `description` (resource prose + canonical path patterns), and `x-displayName` fallback.
-  - **OAS 3.1 mode (`--oas-version 3.1`):** Omits OAS 3.2-only tag fields (`parent`, `summary`, `kind`) and emits `x-displayName` and `x-tagGroups` instead.
+  - **OAS 3.2 mode (default, `--oas-version 3.2`):** Emits `summary`, `parent` (derived from `Resource.Parents` for single-parent non-operation resources so `Publishers → Books → Book Editions` nests automatically), `kind: nav`, `description` (resource prose + canonical path patterns), and `x-displayName` fallback, while preserving all existing author tag fields (`externalDocs`, custom `x-*`, etc.).
+  - **OAS 3.1 mode (`--oas-version 3.1`):** Omits OAS 3.2-only tag fields (`parent`, `summary`, `kind`) and emits `x-displayName` and `x-tagGroups` (including author-defined non-AEP tags in a trailing `Other` group).
 
 ### Pass 2: Semantic Badges & Field Behavior Signals
 - **Operation badges** (`x-badges` + OAS 3.2 `kind: badge` tags in 3.2 mode):
@@ -108,10 +108,10 @@ All overlay actions are **deterministic** (sorted keys/tags/samples) and **non-d
   - `Idempotent` (AEP-155 `request_id` on `Create`, or `Apply`)
   - `ETag` (AEP-154 `If-Match`)
 - **Schema property enrichments:**
-  - Ensures `OUTPUT_ONLY` sets `readOnly: true` and `INPUT_ONLY` sets `writeOnly: true` + `x-sensitive-data: true`.
-  - Annotates `IMMUTABLE` fields with an `Immutable` badge (`x-badges`) and description note (OpenAPI has no native `immutable` keyword).
-  - Appends cross-reference notes for `x-aep-field.resource_reference` fields showing the referenced resource type and pattern.
-  - Adds deterministic `x-order` on resource properties (`path` first, required fields, optional writable fields, `etag` last).
+  - Sets `readOnly: true` for `OUTPUT_ONLY` and `writeOnly: true` + `x-sensitive-data: true` for `INPUT_ONLY` only when those keys are not already explicitly declared by the author.
+  - Annotates non-`readOnly` `IMMUTABLE` fields with an `Immutable` badge (`x-badges`) and description note (OpenAPI has no native `immutable` keyword).
+  - Appends cross-reference notes for `x-aep-field.resource_reference` fields showing the referenced resource type and local pattern (service-scoped so cross-service references are never falsely matched to local resources).
+  - Adds deterministic `x-order` when not already specified by the author (`path` → `id` → required writable → optional writable → other `readOnly` → `etag`).
 
 ### Pass 3: Non-Destructive Markdown Behavioral Callouts
 Appends concise, idempotent Markdown callouts to operation descriptions based on the capabilities detected in `*model.Spec`:

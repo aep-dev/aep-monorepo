@@ -2,9 +2,9 @@ package overlay
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"path"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -47,25 +47,32 @@ func Generate(spec *model.Spec, rawOpenAPIJSON []byte, opts Options) (*Result, e
 	}
 	opts.OASVersion = oasVersion
 
-	var rawDoc map[string]any
-	if err := json.Unmarshal(rawOpenAPIJSON, &rawDoc); err != nil {
+	rawDoc, err := decodeJSONMap(rawOpenAPIJSON)
+	if err != nil {
 		return nil, fmt.Errorf("parsing raw OpenAPI JSON: %w", err)
 	}
 
 	g := &generator{
-		spec:             spec,
-		rawDoc:           rawDoc,
-		opts:             opts,
-		isOAS32:          oasVersion == OASVersion32,
-		pathPrefix:       normalizePathPrefix(opts.PathPrefix),
-		usedBadgeTags:    make(map[string]bool),
-		resourceByKey:    make(map[string]*model.Resource),
-		resourceBySuffix: make(map[string]*model.Resource),
+		spec:                spec,
+		rawDoc:              rawDoc,
+		opts:                opts,
+		isOAS32:             oasVersion == OASVersion32,
+		pathPrefix:          NormalizePathPrefix(opts.PathPrefix),
+		usedBadgeTags:       make(map[string]bool),
+		resourceByKey:       make(map[string]*model.Resource),
+		resourceByType:      make(map[string]*model.Resource),
+		resourceBySuffix:    make(map[string]*model.Resource),
+		localServiceDomains: make(map[string]bool),
 	}
 	for _, r := range spec.Resources {
 		g.resourceByKey[r.Singular] = r
-		g.resourceBySuffix[strings.ToLower(r.Singular)] = r
+		for _, alias := range []string{r.Singular, r.PascalSingular, r.SnakeSingular} {
+			if alias != "" {
+				g.resourceBySuffix[strings.ToLower(alias)] = r
+			}
+		}
 	}
+	g.indexResourceTypes()
 
 	doc := g.build()
 	yamlBytes, err := marshalYAML(doc)
@@ -79,15 +86,55 @@ func Generate(spec *model.Spec, rawOpenAPIJSON []byte, opts Options) (*Result, e
 	}, nil
 }
 
+// NormalizePathPrefix canonicalizes an OpenAPI path prefix so inputs like
+// "v1", "/v1", and "/v1/" all normalize to "/v1", while "" and "/" normalize
+// to "".
+func NormalizePathPrefix(prefix string) string {
+	prefix = strings.TrimSpace(prefix)
+	if prefix == "" || prefix == "/" {
+		return ""
+	}
+	return "/" + strings.Trim(prefix, "/")
+}
+
 type generator struct {
-	spec             *model.Spec
-	rawDoc           map[string]any
-	opts             Options
-	isOAS32          bool
-	pathPrefix       string
-	usedBadgeTags    map[string]bool
-	resourceByKey    map[string]*model.Resource
-	resourceBySuffix map[string]*model.Resource
+	spec                *model.Spec
+	rawDoc              map[string]any
+	opts                Options
+	isOAS32             bool
+	pathPrefix          string
+	usedBadgeTags       map[string]bool
+	resourceByKey       map[string]*model.Resource
+	resourceByType      map[string]*model.Resource
+	resourceBySuffix    map[string]*model.Resource
+	localServiceDomains map[string]bool
+}
+
+func (g *generator) indexResourceTypes() {
+	_, schemas := g.rawSchemas()
+	for _, r := range g.spec.Resources {
+		_, rawSchema := g.findResourceSchema(schemas, r)
+		if rawSchema == nil {
+			continue
+		}
+		xr, ok := rawSchema["x-aep-resource"].(map[string]any)
+		if !ok {
+			continue
+		}
+		resType, _ := xr["type"].(string)
+		resType = strings.TrimSpace(resType)
+		if resType == "" {
+			continue
+		}
+		g.resourceByType[resType] = r
+		g.resourceByType[strings.ToLower(resType)] = r
+		if idx := strings.Index(resType, "/"); idx > 0 {
+			domain := strings.ToLower(resType[:idx])
+			if !r.IsOperation {
+				g.localServiceDomains[domain] = true
+			}
+		}
+	}
 }
 
 func (g *generator) build() *Document {
@@ -103,13 +150,11 @@ func (g *generator) build() *Document {
 	// Build operation actions first so we know which OAS 3.2 badge tags are
 	// actually referenced by operations before constructing the root tags list.
 	opActions := g.buildOperationActions()
-	rootAction := g.buildRootNavigationAction()
+	rootActions := g.buildRootNavigationActions()
 	schemaActions := g.buildSchemaActions()
 
-	actions := make([]Action, 0, 1+len(opActions)+len(schemaActions))
-	if rootAction != nil {
-		actions = append(actions, *rootAction)
-	}
+	actions := make([]Action, 0, len(rootActions)+len(opActions)+len(schemaActions))
+	actions = append(actions, rootActions...)
 	actions = append(actions, opActions...)
 	actions = append(actions, schemaActions...)
 
@@ -123,8 +168,11 @@ func (g *generator) build() *Document {
 	}
 }
 
-// buildRootNavigationAction emits Pass 1 root tags (and x-tagGroups in OAS 3.1).
-func (g *generator) buildRootNavigationAction() *Action {
+// buildRootNavigationActions emits Pass 1 root tags (and x-tagGroups in OAS 3.1).
+// When an existing root array property is being rewritten, a preceding
+// `remove: true` action is emitted for OpenAPI Overlay 1.0.0 compatibility with
+// external engines that concatenate array updates.
+func (g *generator) buildRootNavigationActions() []Action {
 	ordered := g.orderedResources()
 	if len(ordered) == 0 {
 		return nil
@@ -135,7 +183,6 @@ func (g *generator) buildRootNavigationAction() *Action {
 		resourceTagSet[r.Singular] = true
 	}
 
-	// Preserve existing tag descriptions if the author already declared root tags.
 	existingTagsByName := make(map[string]map[string]any)
 	var existingCustomTags []map[string]any
 	badgeTagNameSet := map[string]bool{
@@ -161,25 +208,40 @@ func (g *generator) buildRootNavigationAction() *Action {
 		}
 	}
 
-	var tags []map[string]any
+	var tags []any
 	for _, r := range ordered {
 		display := resourceDisplayPlural(r)
-		tagObj := map[string]any{
-			"name":          r.Singular,
-			"x-displayName": display,
-		}
-		if g.isOAS32 {
-			tagObj["summary"] = display
-			tagObj["kind"] = "nav"
-			if parent := g.validSingleParent(r, resourceTagSet); parent != "" {
-				tagObj["parent"] = parent
+
+		var tagObj map[string]any
+		existingDesc := ""
+		if prev, ok := existingTagsByName[r.Singular]; ok {
+			// Preserve all author-defined tag metadata (externalDocs, custom
+			// x-displayName, summary, kind, parent, vendor extensions).
+			tagObj = cloneMap(prev)
+			existingDesc, _ = prev["description"].(string)
+		} else {
+			tagObj = map[string]any{
+				"name": r.Singular,
 			}
 		}
 
-		existingDesc := ""
-		if prev, ok := existingTagsByName[r.Singular]; ok {
-			existingDesc, _ = prev["description"].(string)
+		if s, _ := tagObj["x-displayName"].(string); strings.TrimSpace(s) == "" {
+			tagObj["x-displayName"] = display
 		}
+		if g.isOAS32 {
+			if s, _ := tagObj["summary"].(string); strings.TrimSpace(s) == "" {
+				tagObj["summary"] = display
+			}
+			if s, _ := tagObj["kind"].(string); strings.TrimSpace(s) == "" {
+				tagObj["kind"] = "nav"
+			}
+			if _, hasParent := tagObj["parent"]; !hasParent {
+				if parent := g.validSingleParent(r, resourceTagSet); parent != "" {
+					tagObj["parent"] = parent
+				}
+			}
+		}
+
 		if desc := g.buildResourceTagDescription(r, existingDesc); desc != "" {
 			tagObj["description"] = desc
 		}
@@ -192,33 +254,72 @@ func (g *generator) buildRootNavigationAction() *Action {
 			if !g.usedBadgeTags[def.name] {
 				continue
 			}
-			tags = append(tags, map[string]any{
-				"name":    def.name,
-				"summary": def.summary,
-				"kind":    "badge",
-			})
+			var badgeTag map[string]any
+			if prev, ok := existingTagsByName[def.name]; ok {
+				badgeTag = cloneMap(prev)
+			} else {
+				badgeTag = map[string]any{
+					"name": def.name,
+				}
+			}
+			if s, _ := badgeTag["summary"].(string); strings.TrimSpace(s) == "" {
+				badgeTag["summary"] = def.summary
+			}
+			if s, _ := badgeTag["kind"].(string); strings.TrimSpace(s) == "" {
+				badgeTag["kind"] = "badge"
+			}
+			tags = append(tags, badgeTag)
 		}
 	}
 
 	// Append any author-defined non-resource tags untouched.
-	tags = append(tags, existingCustomTags...)
-
-	update := map[string]any{
-		"tags": tags,
+	for _, ct := range existingCustomTags {
+		tags = append(tags, ct)
 	}
 
-	// In OAS 3.1 mode, also emit x-tagGroups to express parent -> child grouping.
+	update := make(map[string]any)
+	var removeActions []Action
+
+	if !reflect.DeepEqual(g.rawDoc["tags"], tags) {
+		if _, exists := g.rawDoc["tags"]; exists {
+			removeActions = append(removeActions, Action{
+				Target:      jsonPath("tags"),
+				Description: "Clear existing root tags before replacing with enriched tags",
+				Remove:      true,
+			})
+		}
+		update["tags"] = tags
+	}
+
+	// In OAS 3.1 mode, also emit x-tagGroups to express parent -> child grouping
+	// while keeping author-defined non-AEP tags visible.
 	if !g.isOAS32 {
-		if groups := g.buildTagGroups(ordered, resourceTagSet); len(groups) > 0 {
-			update["x-tagGroups"] = groups
+		if groups := g.buildTagGroups(ordered, resourceTagSet, existingCustomTags); len(groups) > 0 {
+			if !reflect.DeepEqual(g.rawDoc["x-tagGroups"], groups) {
+				if _, exists := g.rawDoc["x-tagGroups"]; exists {
+					removeActions = append(removeActions, Action{
+						Target:      jsonPath("x-tagGroups"),
+						Description: "Clear existing x-tagGroups before replacing with enriched tag groups",
+						Remove:      true,
+					})
+				}
+				update["x-tagGroups"] = groups
+			}
 		}
 	}
 
-	return &Action{
+	if len(update) == 0 {
+		return nil
+	}
+
+	actions := make([]Action, 0, len(removeActions)+1)
+	actions = append(actions, removeActions...)
+	actions = append(actions, Action{
 		Target:      "$",
 		Description: "Add AEP resource hierarchy navigation tags",
 		Update:      update,
-	}
+	})
+	return actions
 }
 
 func (g *generator) buildResourceTagDescription(r *model.Resource, existingTagDesc string) string {
@@ -227,16 +328,17 @@ func (g *generator) buildResourceTagDescription(r *model.Resource, existingTagDe
 		base = strings.TrimSpace(r.Description)
 	}
 
+	sortedPatterns := sortedPatternTemplates(r)
 	var lines []string
-	if len(r.Patterns) == 1 {
-		patternLine := fmt.Sprintf("Resource pattern: `%s`", r.Patterns[0].Template)
+	if len(sortedPatterns) == 1 {
+		patternLine := fmt.Sprintf("Resource pattern: `%s`", sortedPatterns[0])
 		if !strings.Contains(base, patternLine) {
 			lines = append(lines, patternLine)
 		}
-	} else if len(r.Patterns) > 1 {
-		pats := make([]string, 0, len(r.Patterns))
-		for _, p := range r.Patterns {
-			pats = append(pats, fmt.Sprintf("`%s`", p.Template))
+	} else if len(sortedPatterns) > 1 {
+		pats := make([]string, 0, len(sortedPatterns))
+		for _, p := range sortedPatterns {
+			pats = append(pats, fmt.Sprintf("`%s`", p))
 		}
 		patternLine := "Resource patterns: " + strings.Join(pats, ", ")
 		if !strings.Contains(base, patternLine) {
@@ -268,8 +370,10 @@ func (g *generator) buildResourceTagDescription(r *model.Resource, existingTagDe
 	return base + "\n\n" + strings.Join(lines, "\n")
 }
 
-// buildTagGroups groups resources for OAS 3.1 renderers (Scalar/Redocly x-tagGroups).
-func (g *generator) buildTagGroups(ordered []*model.Resource, resourceTagSet map[string]bool) []map[string]any {
+// buildTagGroups groups resources for OAS 3.1 renderers (Scalar/Redocly x-tagGroups),
+// preserving any author-defined non-AEP tags in a trailing "Other" group so they
+// are never hidden from sidebar navigation.
+func (g *generator) buildTagGroups(ordered []*model.Resource, resourceTagSet map[string]bool, customTags []map[string]any) []any {
 	childrenByParent := make(map[string][]*model.Resource)
 	var roots []*model.Resource
 	var ops []*model.Resource
@@ -286,21 +390,21 @@ func (g *generator) buildTagGroups(ordered []*model.Resource, resourceTagSet map
 		}
 	}
 
-	var collectSubtree func(r *model.Resource, seen map[string]bool) []string
-	collectSubtree = func(r *model.Resource, seen map[string]bool) []string {
+	var collectSubtree func(r *model.Resource, seen map[string]bool) []any
+	collectSubtree = func(r *model.Resource, seen map[string]bool) []any {
 		if seen[r.Singular] {
 			return nil
 		}
 		seen[r.Singular] = true
-		out := []string{r.Singular}
+		out := []any{r.Singular}
 		for _, child := range childrenByParent[r.Singular] {
 			out = append(out, collectSubtree(child, seen)...)
 		}
 		return out
 	}
 
-	var groups []map[string]any
-	var standalone []string
+	var groups []any
+	var standalone []any
 	for _, r := range roots {
 		tree := collectSubtree(r, map[string]bool{})
 		if len(tree) > 1 {
@@ -324,7 +428,7 @@ func (g *generator) buildTagGroups(ordered []*model.Resource, resourceTagSet map
 		})
 	}
 	if len(ops) > 0 {
-		opTags := make([]string, 0, len(ops))
+		opTags := make([]any, 0, len(ops))
 		for _, r := range ops {
 			opTags = append(opTags, r.Singular)
 		}
@@ -332,6 +436,20 @@ func (g *generator) buildTagGroups(ordered []*model.Resource, resourceTagSet map
 			"name": "Operations",
 			"tags": opTags,
 		})
+	}
+	if len(customTags) > 0 {
+		otherTags := make([]any, 0, len(customTags))
+		for _, ct := range customTags {
+			if name, _ := ct["name"].(string); name != "" {
+				otherTags = append(otherTags, name)
+			}
+		}
+		if len(otherTags) > 0 {
+			groups = append(groups, map[string]any{
+				"name": "Other",
+				"tags": otherTags,
+			})
+		}
 	}
 	return groups
 }
@@ -371,7 +489,8 @@ func (g *generator) buildOperationActions() []Action {
 	}
 
 	for _, r := range g.orderedResources() {
-		for _, pat := range r.Patterns {
+		patterns := sortedPatterns(r)
+		for _, pat := range patterns {
 			collPath := g.fullPath(pat.CollectionTemplate)
 			resPath := g.fullPath(pat.Template)
 
@@ -460,9 +579,16 @@ func (g *generator) buildOperationActions() []Action {
 		if rawOp == nil {
 			continue
 		}
-		update := g.buildOperationUpdate(c, rawOp)
+		update, arrayRemovals := g.buildOperationUpdate(c, rawOp)
 		if len(update) == 0 {
 			continue
+		}
+		for _, propName := range arrayRemovals {
+			actions = append(actions, Action{
+				Target:      jsonPath("paths", c.pathKey, c.httpMethod, propName),
+				Description: fmt.Sprintf("Clear existing %s on %s %s before replacing", propName, strings.ToUpper(c.httpMethod), c.pathKey),
+				Remove:      true,
+			})
 		}
 		actions = append(actions, Action{
 			Target:      jsonPath("paths", c.pathKey, c.httpMethod),
@@ -473,8 +599,9 @@ func (g *generator) buildOperationActions() []Action {
 	return actions
 }
 
-func (g *generator) buildOperationUpdate(c opSpec, rawOp map[string]any) map[string]any {
+func (g *generator) buildOperationUpdate(c opSpec, rawOp map[string]any) (map[string]any, []string) {
 	update := make(map[string]any)
+	var arrayRemovals []string
 
 	// Pass 1: summary (non-destructive: only add when missing).
 	if existingSummary, _ := rawOp["summary"].(string); strings.TrimSpace(existingSummary) == "" {
@@ -485,21 +612,28 @@ func (g *generator) buildOperationUpdate(c opSpec, rawOp map[string]any) map[str
 	badges, badgeTags := g.computeOperationBadges(c)
 
 	// Pass 1: tags (preserve existing tags, ensure canonical resource tag & OAS 3.2 badge tags).
-	desiredTags := mergeStringSlice(stringSlice(rawOp["tags"]), c.resource.Singular)
+	existingTags := stringSlice(rawOp["tags"])
+	desiredTags := mergeStringSlice(existingTags, c.resource.Singular)
 	if g.isOAS32 && !g.opts.DisableBadges {
 		for _, bt := range badgeTags {
 			g.usedBadgeTags[bt] = true
 			desiredTags = mergeStringSlice(desiredTags, bt)
 		}
 	}
-	if !equalStringSlices(stringSlice(rawOp["tags"]), desiredTags) {
+	if !equalStringSlices(existingTags, desiredTags) {
+		if _, exists := rawOp["tags"]; exists {
+			arrayRemovals = append(arrayRemovals, "tags")
+		}
 		update["tags"] = desiredTags
 	}
 
-	// Pass 2: x-badges (Scalar / Redocly).
+	// Pass 2: x-badges (Scalar / Redocly) — preserve all unknown fields on existing badges.
 	if !g.opts.DisableBadges && len(badges) > 0 {
 		mergedBadges := mergeBadges(rawOp["x-badges"], badges)
-		if !badgesEqual(rawOp["x-badges"], mergedBadges) {
+		if !reflect.DeepEqual(rawOp["x-badges"], mergedBadges) {
+			if _, exists := rawOp["x-badges"]; exists {
+				arrayRemovals = append(arrayRemovals, "x-badges")
+			}
 			update["x-badges"] = mergedBadges
 		}
 	}
@@ -513,7 +647,7 @@ func (g *generator) buildOperationUpdate(c opSpec, rawOp map[string]any) map[str
 		}
 	}
 
-	return update
+	return update, arrayRemovals
 }
 
 func (g *generator) computeOperationBadges(c opSpec) ([]Badge, []string) {
@@ -571,7 +705,12 @@ func (g *generator) enrichOperationDescription(c opSpec, rawOp map[string]any, e
 	}
 
 	if c.kind == "update" {
-		msg := "> **JSON Merge Patch (AEP-134):** Uses `application/merge-patch+json`. Send only the fields you want to modify; omitted fields remain unchanged and explicit `null` clears nullable fields."
+		var msg string
+		if hasRequestBodyMediaType(rawOp, "application/merge-patch+json") {
+			msg = "> **JSON Merge Patch (AEP-134):** Uses `application/merge-patch+json`. Send only the fields you want to modify; omitted fields remain unchanged and explicit `null` clears nullable fields."
+		} else {
+			msg = "> **Partial Update (AEP-134):** Send only the fields you want to modify; omitted fields remain unchanged."
+		}
 		var immutables []string
 		for _, f := range c.resource.Fields {
 			if f.Immutable && !f.ReadOnly {
@@ -581,7 +720,11 @@ func (g *generator) enrichOperationDescription(c opSpec, rawOp map[string]any, e
 		if len(immutables) > 0 {
 			msg += " Immutable fields cannot be modified: " + strings.Join(immutables, ", ") + "."
 		}
-		addCallout("JSON Merge Patch (AEP-134)", msg)
+		marker := "JSON Merge Patch (AEP-134)"
+		if !hasRequestBodyMediaType(rawOp, "application/merge-patch+json") {
+			marker = "Partial Update (AEP-134)"
+		}
+		addCallout(marker, msg)
 	}
 
 	if c.kind == "apply" {
@@ -603,7 +746,19 @@ func (g *generator) enrichOperationDescription(c opSpec, rawOp map[string]any, e
 		if nextField == "" {
 			nextField = "next_page_token"
 		}
-		msg := fmt.Sprintf("> **Pagination (AEP-158):** Paginated via `max_page_size` and `page_token` (returns `%s` and `%s`).", itemsField, nextField)
+		hasMaxPageSize := hasQueryParam(rawOp, "max_page_size")
+		hasPageToken := hasQueryParam(rawOp, "page_token")
+		var msg string
+		switch {
+		case hasMaxPageSize && hasPageToken:
+			msg = fmt.Sprintf("> **Pagination (AEP-158):** Paginated via `max_page_size` and `page_token` (returns `%s` and `%s`).", itemsField, nextField)
+		case hasMaxPageSize:
+			msg = fmt.Sprintf("> **Pagination (AEP-158):** Supports `max_page_size` (returns `%s` and `%s`).", itemsField, nextField)
+		case hasPageToken:
+			msg = fmt.Sprintf("> **Pagination (AEP-158):** Supports `page_token` (returns `%s` and `%s`).", itemsField, nextField)
+		default:
+			msg = fmt.Sprintf("> **Pagination (AEP-158):** Returns `%s` and `%s`.", itemsField, nextField)
+		}
 		var extras []string
 		if c.listMethod.SupportsFilter {
 			extras = append(extras, "`filter`")
@@ -655,7 +810,7 @@ func (g *generator) buildSchemaActions() []Action {
 	if g.opts.DisableSchemaAnnotations {
 		return nil
 	}
-	schemasObj := g.rawSchemas()
+	schemaRootPath, schemasObj := g.rawSchemas()
 	if len(schemasObj) == 0 {
 		return nil
 	}
@@ -677,12 +832,20 @@ func (g *generator) buildSchemaActions() []Action {
 			if !ok {
 				continue
 			}
-			propUpdate := g.buildPropertyUpdate(f, rawProp, orderMap[f.JSONName])
+			propUpdate, arrayRemovals := g.buildPropertyUpdate(f, rawProp, orderMap[f.JSONName])
 			if len(propUpdate) == 0 {
 				continue
 			}
+			propPath := append(append([]string{}, schemaRootPath...), schemaKey, "properties", f.JSONName)
+			for _, propName := range arrayRemovals {
+				actions = append(actions, Action{
+					Target:      jsonPath(append(append([]string{}, propPath...), propName)...),
+					Description: fmt.Sprintf("Clear existing %s on %s.%s before replacing", propName, schemaKey, f.JSONName),
+					Remove:      true,
+				})
+			}
 			actions = append(actions, Action{
-				Target:      jsonPath("components", "schemas", schemaKey, "properties", f.JSONName),
+				Target:      jsonPath(propPath...),
 				Description: fmt.Sprintf("Annotate %s.%s field behavior and display order", schemaKey, f.JSONName),
 				Update:      propUpdate,
 			})
@@ -691,31 +854,37 @@ func (g *generator) buildSchemaActions() []Action {
 	return actions
 }
 
-func (g *generator) buildPropertyUpdate(f *model.Field, rawProp map[string]any, order int) map[string]any {
+func (g *generator) buildPropertyUpdate(f *model.Field, rawProp map[string]any, order int) (map[string]any, []string) {
 	update := make(map[string]any)
+	var arrayRemovals []string
 
+	// Non-destructive: preserve any explicit author-specified x-order, readOnly,
+	// writeOnly, or x-sensitive-data value (including explicit false).
 	if order > 0 {
-		if existingOrder, ok := toInt(rawProp["x-order"]); !ok || existingOrder != order {
+		if _, exists := rawProp["x-order"]; !exists {
 			update["x-order"] = order
 		}
 	}
 	if f.ReadOnly {
-		if ro, _ := rawProp["readOnly"].(bool); !ro {
+		if _, exists := rawProp["readOnly"]; !exists {
 			update["readOnly"] = true
 		}
 	}
 	if f.WriteOnly {
-		if wo, _ := rawProp["writeOnly"].(bool); !wo {
+		if _, exists := rawProp["writeOnly"]; !exists {
 			update["writeOnly"] = true
 		}
-		if sens, _ := rawProp["x-sensitive-data"].(bool); !sens {
+		if _, exists := rawProp["x-sensitive-data"]; !exists {
 			update["x-sensitive-data"] = true
 		}
 	}
-	if f.Immutable && !g.opts.DisableBadges {
+	if f.Immutable && !f.ReadOnly && !g.opts.DisableBadges {
 		immBadge := []Badge{{Name: "Immutable", Color: "amber", Position: "after"}}
 		merged := mergeBadges(rawProp["x-badges"], immBadge)
-		if !badgesEqual(rawProp["x-badges"], merged) {
+		if !reflect.DeepEqual(rawProp["x-badges"], merged) {
+			if _, exists := rawProp["x-badges"]; exists {
+				arrayRemovals = append(arrayRemovals, "x-badges")
+			}
 			update["x-badges"] = merged
 		}
 	}
@@ -728,22 +897,24 @@ func (g *generator) buildPropertyUpdate(f *model.Field, rawProp map[string]any, 
 		}
 	}
 
-	return update
+	return update, arrayRemovals
 }
 
 func (g *generator) enrichPropertyDescription(f *model.Field, existing string) string {
 	var notes []string
-	if f.Immutable && !strings.Contains(existing, "Immutable after creation (AEP-203)") {
+	if f.Immutable && !f.ReadOnly && !strings.Contains(existing, "Immutable after creation (AEP-203)") {
 		notes = append(notes, "Immutable after creation (AEP-203).")
 	}
 	if len(f.ResourceReferences) > 0 && !strings.Contains(existing, "References resource") {
 		formatted := make([]string, 0, len(f.ResourceReferences))
 		for _, ref := range f.ResourceReferences {
-			if target := g.resolveResourceReference(ref); target != nil && target.PrimaryPattern().Template != "" {
-				formatted = append(formatted, fmt.Sprintf("`%s` (`%s`)", ref, target.PrimaryPattern().Template))
-			} else {
-				formatted = append(formatted, fmt.Sprintf("`%s`", ref))
+			if target := g.resolveResourceReference(ref); target != nil {
+				if pats := sortedPatternTemplates(target); len(pats) > 0 {
+					formatted = append(formatted, fmt.Sprintf("`%s` (`%s`)", ref, pats[0]))
+					continue
+				}
 			}
+			formatted = append(formatted, fmt.Sprintf("`%s`", ref))
 		}
 		prefix := "References resource: "
 		if len(formatted) > 1 {
@@ -762,15 +933,30 @@ func (g *generator) enrichPropertyDescription(f *model.Field, existing string) s
 }
 
 func (g *generator) resolveResourceReference(ref string) *model.Resource {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil
+	}
+	if r, ok := g.resourceByType[ref]; ok {
+		return r
+	}
+	if r, ok := g.resourceByType[strings.ToLower(ref)]; ok {
+		return r
+	}
 	if r, ok := g.resourceByKey[ref]; ok {
 		return r
 	}
-	// AEP-4 resource types often take the form "<service>/<singular>" (e.g. "bookstore.example.com/book").
+	// AEP-4 resource types often take the form "<service>/<type>" (e.g.
+	// "bookstore.example.com/book" or "bookstore.example.com/BookEdition").
+	// When local resources declare service domain(s), require a matching service
+	// prefix so cross-service references do not falsely resolve to local patterns.
 	if idx := strings.LastIndex(ref, "/"); idx >= 0 && idx+1 < len(ref) {
-		suffix := strings.ToLower(ref[idx+1:])
-		if r, ok := g.resourceBySuffix[suffix]; ok {
-			return r
+		serviceDomain := strings.ToLower(ref[:idx])
+		if len(g.localServiceDomains) > 0 && !g.localServiceDomains[serviceDomain] {
+			return nil
 		}
+		suffix := strings.ToLower(ref[idx+1:])
+		return g.resourceBySuffix[suffix]
 	}
 	return g.resourceBySuffix[strings.ToLower(ref)]
 }
@@ -837,6 +1023,10 @@ func (g *generator) orderedResources() []*model.Resource {
 		if visiting[parent] || parent == singular {
 			return 0
 		}
+		if pr, ok := byKey[parent]; ok && pr.IsOperation {
+			depthCache[singular] = 0
+			return 0
+		}
 		visiting[singular] = true
 		d := 1 + depthOf(parent, visiting)
 		delete(visiting, singular)
@@ -870,7 +1060,10 @@ func (g *generator) validSingleParent(r *model.Resource, resourceTagSet map[stri
 	if parent == "" || parent == r.Singular || !resourceTagSet[parent] {
 		return ""
 	}
-	// Guard against circular parent references.
+	if pr, ok := g.resourceByKey[parent]; ok && pr.IsOperation {
+		return ""
+	}
+	// Guard against circular parent references or chains passing through operation.
 	seen := map[string]bool{r.Singular: true}
 	cur := parent
 	for cur != "" {
@@ -879,7 +1072,13 @@ func (g *generator) validSingleParent(r *model.Resource, resourceTagSet map[stri
 		}
 		seen[cur] = true
 		pr, ok := g.resourceByKey[cur]
-		if !ok || len(pr.Parents) != 1 {
+		if !ok || pr.IsOperation {
+			if ok && pr.IsOperation {
+				return ""
+			}
+			break
+		}
+		if len(pr.Parents) != 1 {
 			break
 		}
 		cur = pr.Parents[0]
@@ -910,19 +1109,22 @@ func (g *generator) lookupRawOperation(pathsObj map[string]any, pathKey, method 
 	return op
 }
 
-func (g *generator) rawSchemas() map[string]any {
-	comps, ok := g.rawDoc["components"].(map[string]any)
-	if !ok {
-		return nil
+func (g *generator) rawSchemas() ([]string, map[string]any) {
+	if comps, ok := g.rawDoc["components"].(map[string]any); ok {
+		if schemas, ok := comps["schemas"].(map[string]any); ok {
+			return []string{"components", "schemas"}, schemas
+		}
 	}
-	schemas, ok := comps["schemas"].(map[string]any)
-	if !ok {
-		return nil
+	if defs, ok := g.rawDoc["definitions"].(map[string]any); ok {
+		return []string{"definitions"}, defs
 	}
-	return schemas
+	return nil, nil
 }
 
 func (g *generator) findResourceSchema(schemas map[string]any, r *model.Resource) (string, map[string]any) {
+	if len(schemas) == 0 {
+		return "", nil
+	}
 	// Sort keys for deterministic matching when aliases exist.
 	keys := make([]string, 0, len(schemas))
 	for k := range schemas {
@@ -942,7 +1144,7 @@ func (g *generator) findResourceSchema(schemas map[string]any, r *model.Resource
 			}
 		}
 	}
-	// Priority 2: exact key match on singular or PascalCase name.
+	// Priority 2: exact key match on singular, PascalCase, or snake_case name.
 	for _, candidate := range []string{r.Singular, r.PascalSingular, r.SnakeSingular} {
 		if s, ok := schemas[candidate].(map[string]any); ok {
 			return candidate, s
@@ -950,7 +1152,7 @@ func (g *generator) findResourceSchema(schemas map[string]any, r *model.Resource
 	}
 	// Priority 3: case-insensitive key match.
 	for _, k := range keys {
-		if strings.EqualFold(k, r.Singular) || strings.EqualFold(k, r.PascalSingular) {
+		if strings.EqualFold(k, r.Singular) || strings.EqualFold(k, r.PascalSingular) || strings.EqualFold(k, r.SnakeSingular) {
 			if s, ok := schemas[k].(map[string]any); ok {
 				return k, s
 			}
@@ -1010,6 +1212,58 @@ func humanizeIdent(s string) string {
 	return strings.Join(parts, " ")
 }
 
+func sortedPatterns(r *model.Resource) []model.Pattern {
+	out := make([]model.Pattern, len(r.Patterns))
+	copy(out, r.Patterns)
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Template < out[j].Template
+	})
+	return out
+}
+
+func sortedPatternTemplates(r *model.Resource) []string {
+	pats := sortedPatterns(r)
+	out := make([]string, 0, len(pats))
+	for _, p := range pats {
+		if p.Template != "" {
+			out = append(out, p.Template)
+		}
+	}
+	return out
+}
+
+func hasRequestBodyMediaType(rawOp map[string]any, mediaType string) bool {
+	rb, ok := rawOp["requestBody"].(map[string]any)
+	if !ok {
+		return false
+	}
+	content, ok := rb["content"].(map[string]any)
+	if !ok {
+		return false
+	}
+	_, exists := content[mediaType]
+	return exists
+}
+
+func hasQueryParam(rawOp map[string]any, paramName string) bool {
+	params, ok := rawOp["parameters"].([]any)
+	if !ok {
+		return false
+	}
+	for _, p := range params {
+		m, ok := p.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := m["name"].(string)
+		in, _ := m["in"].(string)
+		if name == paramName && (in == "" || in == "query") {
+			return true
+		}
+	}
+	return false
+}
+
 func extractLROTypes(rawOp map[string]any) (responseType, metadataType string) {
 	lro, ok := rawOp["x-aep-long-running-operation"].(map[string]any)
 	if !ok {
@@ -1038,16 +1292,38 @@ func extractSchemaDisplayName(v any) string {
 	return ""
 }
 
-// jsonPath formats a sequence of object keys into an RFC 9535 bracket-notation
-// JSONPath expression safe for OpenAPI paths containing '/', '{', '}', or ':'.
+// jsonPath formats a sequence of object keys into an RFC 9535 single-quoted
+// bracket-notation JSONPath expression safe for OpenAPI paths containing '/',
+// '{', '}', ':', quotes, backslashes, or control characters.
 func jsonPath(segments ...string) string {
 	var b strings.Builder
 	b.WriteByte('$')
 	for _, seg := range segments {
-		escaped := strings.ReplaceAll(seg, `\`, `\\`)
-		escaped = strings.ReplaceAll(escaped, `'`, `\'`)
 		b.WriteString("['")
-		b.WriteString(escaped)
+		for _, r := range seg {
+			switch r {
+			case '\\':
+				b.WriteString(`\\`)
+			case '\'':
+				b.WriteString(`\'`)
+			case '\b':
+				b.WriteString(`\b`)
+			case '\f':
+				b.WriteString(`\f`)
+			case '\n':
+				b.WriteString(`\n`)
+			case '\r':
+				b.WriteString(`\r`)
+			case '\t':
+				b.WriteString(`\t`)
+			default:
+				if r < 0x20 {
+					fmt.Fprintf(&b, `\u%04x`, r)
+				} else {
+					b.WriteRune(r)
+				}
+			}
+		}
 		b.WriteString("']")
 	}
 	return b.String()
@@ -1062,14 +1338,6 @@ func normalizeOASVersion(v string) (string, error) {
 		return OASVersion31, nil
 	}
 	return "", fmt.Errorf("unsupported --oas-version %q (supported: %q, %q)", v, OASVersion32, OASVersion31)
-}
-
-func normalizePathPrefix(prefix string) string {
-	prefix = strings.TrimSpace(prefix)
-	if prefix == "" || prefix == "/" {
-		return ""
-	}
-	return "/" + strings.Trim(prefix, "/")
 }
 
 func stringSlice(v any) []string {
@@ -1113,8 +1381,10 @@ func equalStringSlices(a, b []string) bool {
 	return true
 }
 
-func mergeBadges(existingRaw any, additions []Badge) []Badge {
-	var out []Badge
+// mergeBadges preserves all existing badge entries (including any unknown or
+// platform-specific fields) and appends new badges whose name is not already present.
+func mergeBadges(existingRaw any, additions []Badge) []any {
+	var out []any
 	seen := make(map[string]bool)
 	if list, ok := existingRaw.([]any); ok {
 		for _, item := range list {
@@ -1122,16 +1392,14 @@ func mergeBadges(existingRaw any, additions []Badge) []Badge {
 			if !ok {
 				continue
 			}
-			b := Badge{
-				Name:     stringVal(m["name"]),
-				Color:    stringVal(m["color"]),
-				Position: stringVal(m["position"]),
+			name := stringVal(m["name"])
+			if name != "" {
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
 			}
-			if b.Name == "" || seen[b.Name] {
-				continue
-			}
-			seen[b.Name] = true
-			out = append(out, b)
+			out = append(out, cloneMap(m))
 		}
 	}
 	for _, b := range additions {
@@ -1139,52 +1407,23 @@ func mergeBadges(existingRaw any, additions []Badge) []Badge {
 			continue
 		}
 		seen[b.Name] = true
-		out = append(out, b)
+		entry := map[string]any{
+			"name": b.Name,
+		}
+		if b.Color != "" {
+			entry["color"] = b.Color
+		}
+		if b.Position != "" {
+			entry["position"] = b.Position
+		}
+		out = append(out, entry)
 	}
 	return out
-}
-
-func badgesEqual(existingRaw any, desired []Badge) bool {
-	existing := mergeBadges(existingRaw, nil)
-	if len(existing) != len(desired) {
-		return false
-	}
-	for i := range existing {
-		if existing[i] != desired[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func stringVal(v any) string {
 	s, _ := v.(string)
 	return s
-}
-
-func toInt(v any) (int, bool) {
-	switch n := v.(type) {
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	case float64:
-		return int(n), float64(int(n)) == n
-	default:
-		return 0, false
-	}
-}
-
-func cloneMap(in map[string]any) map[string]any {
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		if m, ok := v.(map[string]any); ok {
-			out[k] = cloneMap(m)
-		} else {
-			out[k] = v
-		}
-	}
-	return out
 }
 
 func joinEnglish(items []string) string {
