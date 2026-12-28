@@ -10,6 +10,7 @@ package(default_visibility = ["//visibility:public"])
 # gazelle:exclude aep-lib-ts
 # gazelle:exclude aep-mcp-server
 # gazelle:exclude aepbase/website
+# gazelle:exclude site-generator
 gazelle(name = "gazelle")
 
 gazelle(

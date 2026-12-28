@@ -1,0 +1,43 @@
+_SRCS = glob(
+    [
+        "src/**/*",
+        "scripts/**/*",
+        "test/**/*",
+        "public/**/*",
+        "generated/**/*",
+        "*.json",
+        "*.js",
+        "*.mjs",
+        "*.md",
+        ".prettierignore",
+    ],
+    exclude = [
+        "generated/*.json",
+        "public/json-schema/**",
+        "public/llms.txt",
+    ],
+)
+
+sh_test(
+    name = "unit_test",
+    srcs = ["test.sh"],
+    data = _SRCS,
+    tags = [
+        "local",
+        "no-sandbox",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+sh_binary(
+    name = "build",
+    srcs = ["build.sh"],
+    data = _SRCS,
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "srcs",
+    srcs = _SRCS,
+    visibility = ["//visibility:public"],
+)
