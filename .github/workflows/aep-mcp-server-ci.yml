@@ -1,0 +1,27 @@
+name: aep-mcp-server CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'aep-mcp-server/**'
+      - '.github/workflows/aep-mcp-server-*.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'aep-mcp-server/**'
+      - '.github/workflows/aep-mcp-server-*.yml'
+
+jobs:
+  test:
+    name: Run aep-mcp-server Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Bazelisk
+        uses: bazelbuild/setup-bazelisk@v3
+
+      - name: Run tests
+        run: bazel test //aep-mcp-server/...
