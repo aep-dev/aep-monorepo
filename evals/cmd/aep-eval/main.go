@@ -27,9 +27,10 @@ func main() {
 		aepcliBin     = flag.String("aepcli", "", "Path to compiled aepcli binary (defaults to bazel-bin or PATH)")
 		mcpServerBin  = flag.String("mcp-server", "", "Path to aep-mcp-server/src/bin.js (auto-detected from repo root)")
 		nodeBin       = flag.String("node", "node", "Path to node binary for launching aep-mcp-server")
-		outJSON       = flag.String("out-json", "", "Optional path to write detailed JSON report")
-		outMD         = flag.String("out-md", "", "Optional path to write Markdown report")
-		listScenarios = flag.Bool("list-scenarios", false, "List available scenarios and exit")
+		outJSON         = flag.String("out-json", "", "Optional path to write detailed JSON report")
+		outMD           = flag.String("out-md", "", "Optional path to write Markdown report")
+		measureBaseline = flag.Bool("measure-baseline", true, "Run a bare no-tool probe to measure fixed harness system-prompt input tokens")
+		listScenarios   = flag.Bool("list-scenarios", false, "List available scenarios and exit")
 	)
 	flag.Parse()
 
@@ -76,9 +77,10 @@ func main() {
 		Model:          *modelName,
 		AepCLIBin:      resolvedCLI,
 		MCPServerBin:   resolvedMCP,
-		NodeBin:        *nodeBin,
-		Timeout:        *timeout,
-		ProgressWriter: os.Stderr,
+		NodeBin:         *nodeBin,
+		Timeout:         *timeout,
+		MeasureBaseline: *measureBaseline,
+		ProgressWriter:  os.Stderr,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "eval failed: %v\n", err)

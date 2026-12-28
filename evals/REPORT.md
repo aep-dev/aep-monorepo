@@ -68,6 +68,7 @@ A bare no-tool probe (`agy -p "Reply with just the word OK." --disable-slash-com
 | **Modality schema / discovery surface (measured)** | `/openapi.json`: 40.7 KB (~10.2k tok) flat / 62.0 KB (~15.5k tok) nested *(sliceable in shell)* | `--help`: 151 B (~37 tok) root, 393 B (~98 tok) per resource | `tools/list`: **10 tools** / 6.5 KB (~1.6k tok) flat; **15 tools** / 8.7 KB (~2.2k tok) nested *(injected every turn)* |
 | **Tool calls (`crud` / `nested` / `triage`)** | 3 / 3 / 4 | 5 / 10 / 10 | 10 / 12 / 18 |
 | **Uncached Input (`crud` / `nested` / `triage`)** | 27.3k / 27.8k / 28.6k | 31.7k / 31.1k / 38.4k | 36.8k / 39.3k / 38.6k |
+| **Delta vs. Baseline (`crud` / `nested` / `triage`)** | +11.5k / +12.0k / +12.8k | +15.9k / +15.3k / +22.6k | +21.0k / +23.5k / +22.8k |
 | **Cache Read (`crud` / `nested` / `triage`)** | 57.6k / 58.0k / 80.9k | 86.7k / 90.1k / 138.4k | 128.7k / 151.2k / 143.1k |
 | **Output (`crud` / `nested` / `triage`)** | 1.3k / 1.6k / 3.1k | 1.4k / 1.8k / 3.6k | 1.4k / 1.6k / 3.7k |
 

@@ -33,6 +33,7 @@ type ModalitySummary struct {
 	MedianCacheTokens int               `json:"median_cache_tokens"`
 	MedianOutTokens   int               `json:"median_output_tokens"`
 	MedianTurns       int               `json:"median_turns"`
+	MedianToolCalls   int               `json:"median_tool_calls"`
 	MedianHTTPCalls   int               `json:"median_http_calls"`
 	MedianHTTPErrors  int               `json:"median_http_errors"`
 	MedianDurationMs  int64             `json:"median_duration_ms"`
@@ -40,18 +41,19 @@ type ModalitySummary struct {
 
 // EvalReport is the top-level report produced by an eval run.
 type EvalReport struct {
-	Timestamp      time.Time         `json:"timestamp"`
-	Harness        string            `json:"harness"`
-	HarnessVersion string            `json:"harness_version,omitempty"`
-	Model          string            `json:"model"`
-	Scenario       string            `json:"scenario"`
-	Trials         int               `json:"trials_per_modality"`
-	Summaries      []ModalitySummary `json:"summaries"`
-	Results        []TrialResult     `json:"results"`
+	Timestamp           time.Time         `json:"timestamp"`
+	Harness             string            `json:"harness"`
+	HarnessVersion      string            `json:"harness_version,omitempty"`
+	Model               string            `json:"model"`
+	Scenario            string            `json:"scenario"`
+	Trials              int               `json:"trials_per_modality"`
+	BaselineInputTokens int               `json:"baseline_input_tokens,omitempty"`
+	Summaries           []ModalitySummary `json:"summaries"`
+	Results             []TrialResult     `json:"results"`
 }
 
 // Build aggregates raw trial results into an EvalReport.
-func Build(harnessName, harnessVersion, requestedModel, scenarioName string, trialsPerModality int, modalities []scenario.Modality, results []TrialResult) EvalReport {
+func Build(harnessName, harnessVersion, requestedModel, scenarioName string, trialsPerModality, baselineInputTokens int, modalities []scenario.Modality, results []TrialResult) EvalReport {
 	resolvedModel := requestedModel
 	for _, r := range results {
 		if r.Run.Model != "" {
@@ -78,14 +80,15 @@ func Build(harnessName, harnessVersion, requestedModel, scenarioName string, tri
 	}
 
 	return EvalReport{
-		Timestamp:      time.Now().UTC(),
-		Harness:        harnessName,
-		HarnessVersion: harnessVersion,
-		Model:          resolvedModel,
-		Scenario:       scenarioName,
-		Trials:         trialsPerModality,
-		Summaries:      summaries,
-		Results:        results,
+		Timestamp:           time.Now().UTC(),
+		Harness:             harnessName,
+		HarnessVersion:      harnessVersion,
+		Model:               resolvedModel,
+		Scenario:            scenarioName,
+		Trials:              trialsPerModality,
+		BaselineInputTokens: baselineInputTokens,
+		Summaries:           summaries,
+		Results:             results,
 	}
 }
 
@@ -97,6 +100,7 @@ func summarizeModality(mod scenario.Modality, trs []TrialResult) ModalitySummary
 	caches := make([]int, 0, len(trs))
 	outputs := make([]int, 0, len(trs))
 	turns := make([]int, 0, len(trs))
+	toolCalls := make([]int, 0, len(trs))
 	httpCalls := make([]int, 0, len(trs))
 	httpErrs := make([]int, 0, len(trs))
 	durations := make([]int64, 0, len(trs))
@@ -111,6 +115,7 @@ func summarizeModality(mod scenario.Modality, trs []TrialResult) ModalitySummary
 		caches = append(caches, t.Run.Usage.CacheReadTokens+t.Run.Usage.CacheWriteTokens)
 		outputs = append(outputs, t.Run.Usage.OutputTokens)
 		turns = append(turns, t.Run.Turns)
+		toolCalls = append(toolCalls, t.Run.ToolCalls)
 		httpCalls = append(httpCalls, t.Grade.HTTPCalls)
 		httpErrs = append(httpErrs, t.Grade.HTTPErrorCalls)
 		durations = append(durations, t.Run.Duration.Milliseconds())
@@ -126,16 +131,19 @@ func summarizeModality(mod scenario.Modality, trs []TrialResult) ModalitySummary
 		MedianCacheTokens: medianInt(caches),
 		MedianOutTokens:   medianInt(outputs),
 		MedianTurns:       medianInt(turns),
+		MedianToolCalls:   medianInt(toolCalls),
 		MedianHTTPCalls:   medianInt(httpCalls),
 		MedianHTTPErrors:  medianInt(httpErrs),
 		MedianDurationMs:  medianInt64(durations),
 	}
 }
 
-// RenderMarkdown formats the EvalReport as a Markdown summary table.
+// RenderMarkdown formats the EvalReport as a Markdown summary table with a
+// token usage breakdown and analysis section.
 func RenderMarkdown(rep EvalReport) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## AEP Modality Eval Report\n\n")
+	fmt.Fprintf(&b, "- **Date**: `%s`\n", rep.Timestamp.Format("2006-01-02"))
 	fmt.Fprintf(&b, "- **Model**: `%s`\n", rep.Model)
 	if rep.HarnessVersion != "" {
 		fmt.Fprintf(&b, "- **Harness**: `%s` (`%s`)\n", rep.Harness, rep.HarnessVersion)
@@ -146,7 +154,7 @@ func RenderMarkdown(rep EvalReport) string {
 	fmt.Fprintf(&b, "- **Trials per modality**: %d\n", rep.Trials)
 	fmt.Fprintf(&b, "- **Timestamp**: %s\n\n", rep.Timestamp.Format(time.RFC3339))
 
-	b.WriteString("| Modality | Pass Rate | Accuracy | Median Total Tokens (In / Cache / Out) | Turns | HTTP Calls (Errors) | Latency |\n")
+	b.WriteString("| Modality | Pass Rate | Accuracy | Median Total Tokens (In / Cache / Out) | Tool Calls | HTTP Calls (Errors) | Latency |\n")
 	b.WriteString("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n")
 	for _, s := range rep.Summaries {
 		tokenStr := fmt.Sprintf("%s (%s / %s / %s)",
@@ -161,10 +169,59 @@ func RenderMarkdown(rep EvalReport) string {
 			s.Passed, s.Trials,
 			s.MeanAccuracy,
 			tokenStr,
-			s.MedianTurns,
+			s.MedianToolCalls,
 			s.MedianHTTPCalls, s.MedianHTTPErrors,
 			latency,
 		)
+	}
+
+	if len(rep.Summaries) > 0 {
+		b.WriteString("\n### Token Usage Analysis\n\n")
+		if rep.BaselineInputTokens > 0 {
+			fmt.Fprintf(&b, "- **Fixed harness baseline** (bare no-tool prompt): `%s` input tokens (system prompt + built-in tool declarations).\n\n", formatInt(rep.BaselineInputTokens))
+		}
+		b.WriteString("| Modality | Uncached Input | Delta vs. Baseline | Cache Tokens | Output Tokens | Tool Calls |\n")
+		b.WriteString("| :--- | :---: | :---: | :---: | :---: | :---: |\n")
+		for _, s := range rep.Summaries {
+			deltaStr := "n/a"
+			if rep.BaselineInputTokens > 0 {
+				delta := s.MedianInputTokens - rep.BaselineInputTokens
+				sign := "+"
+				if delta < 0 {
+					sign = ""
+				}
+				deltaStr = fmt.Sprintf("%s%s", sign, formatInt(delta))
+			}
+			fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %d |\n",
+				s.Modality,
+				formatInt(s.MedianInputTokens),
+				deltaStr,
+				formatInt(s.MedianCacheTokens),
+				formatInt(s.MedianOutTokens),
+				s.MedianToolCalls,
+			)
+		}
+
+		if len(rep.Summaries) >= 2 {
+			minTok, maxTok := rep.Summaries[0], rep.Summaries[0]
+			for _, s := range rep.Summaries[1:] {
+				if s.MedianTotalTokens < minTok.MedianTotalTokens {
+					minTok = s
+				}
+				if s.MedianTotalTokens > maxTok.MedianTotalTokens {
+					maxTok = s
+				}
+			}
+			b.WriteString("\n**Observations:**\n")
+			if minTok.MedianTotalTokens > 0 && maxTok.Modality != minTok.Modality {
+				pct := float64(maxTok.MedianTotalTokens-minTok.MedianTotalTokens) / float64(minTok.MedianTotalTokens) * 100
+				fmt.Fprintf(&b, "- Lowest total tokens: `%s` (%s); highest: `%s` (%s, +%.1f%%).\n",
+					minTok.Modality, formatInt(minTok.MedianTotalTokens),
+					maxTok.Modality, formatInt(maxTok.MedianTotalTokens), pct)
+			}
+			fmt.Fprintf(&b, "- Tool-call round-trips (`%s`: %d vs `%s`: %d) directly drive cache-token re-reads as the system prefix is resent each step.\n",
+				minTok.Modality, minTok.MedianToolCalls, maxTok.Modality, maxTok.MedianToolCalls)
+		}
 	}
 	return b.String()
 }

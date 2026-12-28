@@ -16,16 +16,17 @@ import (
 
 // Config controls an eval suite execution.
 type Config struct {
-	Scenario       scenario.Scenario
-	Modalities     []scenario.Modality
-	Trials         int
-	Harness        harness.Harness
-	Model          string
-	AepCLIBin      string
-	MCPServerBin   string
-	NodeBin        string
-	Timeout        time.Duration
-	ProgressWriter io.Writer
+	Scenario        scenario.Scenario
+	Modalities      []scenario.Modality
+	Trials          int
+	Harness         harness.Harness
+	Model           string
+	AepCLIBin       string
+	MCPServerBin    string
+	NodeBin         string
+	Timeout         time.Duration
+	MeasureBaseline bool
+	ProgressWriter  io.Writer
 }
 
 // Run executes all configured modalities and trials and returns the aggregated EvalReport.
@@ -41,6 +42,17 @@ func Run(ctx context.Context, cfg Config) (report.EvalReport, error) {
 	}
 	if len(cfg.Modalities) == 0 {
 		cfg.Modalities = scenario.AllModalities()
+	}
+
+	var baselineInputTokens int
+	if cfg.MeasureBaseline {
+		if cfg.ProgressWriter != nil {
+			fmt.Fprintf(cfg.ProgressWriter, "[aep-eval] Measuring fixed harness baseline prompt tokens (%s)...\n", cfg.Harness.Name())
+		}
+		baselineInputTokens = measureHarnessBaseline(ctx, cfg)
+		if cfg.ProgressWriter != nil && baselineInputTokens > 0 {
+			fmt.Fprintf(cfg.ProgressWriter, "[aep-eval] Fixed harness baseline: %d input tokens\n", baselineInputTokens)
+		}
 	}
 
 	var results []report.TrialResult
@@ -66,7 +78,27 @@ func Run(ctx context.Context, cfg Config) (report.EvalReport, error) {
 		}
 	}
 
-	return report.Build(cfg.Harness.Name(), harness.DetectVersion(ctx, cfg.Harness), cfg.Model, cfg.Scenario.Name, cfg.Trials, cfg.Modalities, results), nil
+	return report.Build(cfg.Harness.Name(), harness.DetectVersion(ctx, cfg.Harness), cfg.Model, cfg.Scenario.Name, cfg.Trials, baselineInputTokens, cfg.Modalities, results), nil
+}
+
+func measureHarnessBaseline(ctx context.Context, cfg Config) int {
+	workDir, err := os.MkdirTemp("", "aep-eval-baseline-*")
+	if err != nil {
+		return 0
+	}
+	defer os.RemoveAll(workDir)
+
+	res, err := cfg.Harness.Run(ctx, harness.RunRequest{
+		Prompt:   "Reply with just the word OK.",
+		Model:    cfg.Model,
+		WorkDir:  workDir,
+		Modality: scenario.ModalityREST,
+		Timeout:  cfg.Timeout,
+	})
+	if err != nil {
+		return 0
+	}
+	return res.Usage.InputTokens
 }
 
 func runSingleTrial(ctx context.Context, cfg Config, mod scenario.Modality, trial int) (report.TrialResult, error) {

@@ -39,14 +39,19 @@ just eval \
 Optional flags:
 - `--model <model>`: Pin a specific model supported by the chosen harness.
 - `--modalities rest,aepcli,aep-mcp`: Run a subset of modalities (defaults to all three).
+- `--measure-baseline=true` (default): Runs a bare no-tool probe (`"Reply with just the word OK."`) to measure the fixed harness system-prompt token baseline and automatically emits a **Token Usage Analysis** table in the generated Markdown report. Pass `--measure-baseline=false` to skip.
 - `--timeout 3m`: Per-trial timeout.
 
-## Reporting Results to the User
+## Updating `evals/REPORT.md` and Reporting Results
 
 After `aep-eval` finishes:
-1. Present the generated Markdown comparison table directly to the user, clearly stating the **Model**, **Harness**, **Scenario**, and **Trials**.
-2. Call out key observations from the JSON report (`evals/results/latest.json`), especially:
-   - Any modality that failed a check (`grade.checks` where `passed == false`) and why.
-   - Token breakdown differences (uncached input vs cached vs output tokens).
-   - HTTP error/retry counts (`http_error_calls`) across REST vs `aepcli` vs `aep-mcp`.
-3. If a harness returns `0` tokens (e.g., due to a CLI output schema change), inspect `raw_stderr` or run a single modality with the harness CLI directly to check its JSON event format and update the corresponding parser in `evals/internal/harness/`.
+1. Each generated `--out-md` file already contains:
+   - Run metadata (**Date**, **Model**, **Harness**, **Harness Version**, **Scenario**, **Trials**)
+   - The modality comparison table (Pass Rate, Accuracy, Total/In/Cache/Out Tokens, Tool Calls, HTTP Calls/Errors, Latency)
+   - The **Token Usage Analysis** section (fixed harness baseline, delta vs. baseline per modality, cache tokens, tool-call round-trips, and summary observations).
+2. If updating the consolidated [REPORT.md](REPORT.md) across multiple scenarios, include:
+   - Run metadata table (**Date**, **Model**, **Harness**, **Harness Version**, **Trials**)
+   - Per-scenario comparison tables linking to each raw JSON/Markdown artifact in `evals/results/`
+   - The **Token Usage Breakdown & Analysis** table (fixed harness baseline, modality schema surface sizes, delta vs. baseline, tool calls, cache reads, output tokens) and key takeaways.
+3. Present the summary table and key observations directly to the user, calling out any failed checks (`grade.checks` where `passed == false`), HTTP error counts, and what drove input/cache/output token differences.
+4. If a harness returns `0` tokens (e.g., due to a CLI output schema change), inspect `raw_stderr` or run a single modality with the harness CLI directly to check its JSON event format and update the corresponding parser in `evals/internal/harness/`.
