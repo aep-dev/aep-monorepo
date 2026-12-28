@@ -647,8 +647,10 @@ func TestGenerateIsIdempotentAfterApply(t *testing.T) {
 	second, err := Generate(spec, mergedJSON, Options{OASVersion: OASVersion32})
 	require.NoError(t, err)
 
-	// True idempotency: zero actions emitted on the already-enriched spec.
+	// True idempotency: zero actions emitted and no invalid `actions: []` YAML serialized.
 	assert.Empty(t, second.Overlay.Actions)
+	assert.False(t, second.HasActions())
+	assert.Nil(t, second.OverlayYAML)
 
 	// Applying the second overlay yields identical merged YAML.
 	mergedFirstYAML, err := Apply(rawJSON, first.Overlay)
@@ -977,11 +979,28 @@ func TestApplyUnmatchedTargetsAreNoOpAndLargeIntsPreserved(t *testing.T) {
 func TestApplyRemoveAndRFC9535JSONPathParsing(t *testing.T) {
 	segs, err := parseJSONPath("$['paths']['/publishers/{publisher_id}/books/{book_id}:archive']['post']")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"paths", "/publishers/{publisher_id}/books/{book_id}:archive", "post"}, segs)
+	assert.Equal(t, []pathSegment{
+		keySeg("paths"),
+		keySeg("/publishers/{publisher_id}/books/{book_id}:archive"),
+		keySeg("post"),
+	}, segs)
 
 	dotSegs, err := parseJSONPath("$.info.title")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"info", "title"}, dotSegs)
+	assert.Equal(t, []pathSegment{keySeg("info"), keySeg("title")}, dotSegs)
+
+	// Array index selectors (used for inline allOf branches).
+	idxSegs, err := parseJSONPath("$['components']['schemas']['book']['allOf'][1]['properties']['title']")
+	require.NoError(t, err)
+	assert.Equal(t, []pathSegment{
+		keySeg("components"),
+		keySeg("schemas"),
+		keySeg("book"),
+		keySeg("allOf"),
+		indexSeg(1),
+		keySeg("properties"),
+		keySeg("title"),
+	}, idxSegs)
 
 	// RFC 9535 control character escaping round-trip.
 	weirdKey := "line1\nline2\tcol\r\b\f\x07'slash\\"
@@ -991,14 +1010,14 @@ func TestApplyRemoveAndRFC9535JSONPathParsing(t *testing.T) {
 	assert.Contains(t, encoded, `\u0007`)
 	decoded, err := parseJSONPath(encoded)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"paths", weirdKey}, decoded)
+	assert.Equal(t, []pathSegment{keySeg("paths"), keySeg(weirdKey)}, decoded)
 
 	// RFC 9535 \uXXXX and UTF-16 surrogate pair unescaping.
 	unicodeSegs, err := parseJSONPath(`$['\u002frocket']['\ud83d\ude80']`)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"/rocket", "🚀"}, unicodeSegs)
+	assert.Equal(t, []pathSegment{keySeg("/rocket"), keySeg("🚀")}, unicodeSegs)
 
-	// Strict dot-member validation rejects hyphens, leading digits, and non-root expressions.
+	// Strict dot-member and index validation rejects invalid expressions.
 	for _, bad := range []string{
 		"paths.foo",
 		"$.x-badges",
@@ -1007,6 +1026,8 @@ func TestApplyRemoveAndRFC9535JSONPathParsing(t *testing.T) {
 		"$['bad\\qescape']",
 		"$['raw\nnewline']",
 		"$['unpaired\\ud83d']",
+		"$[01]",
+		"$[-1]",
 	} {
 		_, err := parseJSONPath(bad)
 		assert.Error(t, err, "expected error for invalid JSONPath %q", bad)
@@ -1030,6 +1051,130 @@ func TestApplyRemoveAndRFC9535JSONPathParsing(t *testing.T) {
 	info := roundTrip["info"].(map[string]any)
 	assert.NotContains(t, info, "x-drop")
 	assert.Equal(t, "Added", info["summary"])
+}
+
+func TestAllOfSchemaPropertyAnnotations(t *testing.T) {
+	allOfSpec := `
+openapi: "3.1.0"
+info:
+  title: Composed Bookstore
+  version: "1.0.0"
+servers:
+  - url: https://bookstore.example.com
+paths:
+  /publishers/{publisher_id}:
+    get:
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/publisher"
+  /publishers/{publisher_id}/books/{book_id}:
+    get:
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/book"
+components:
+  schemas:
+    BaseResource:
+      type: object
+      properties:
+        path:
+          type: string
+          x-aep-field:
+            behavior:
+              - OUTPUT_ONLY
+    BookExtra:
+      type: object
+      properties:
+        secret_key:
+          type: string
+          x-aep-field:
+            behavior:
+              - INPUT_ONLY
+    publisher:
+      x-aep-resource:
+        type: bookstore.example.com/publisher
+        singular: publisher
+        plural: publishers
+        patterns:
+          - publishers/{publisher_id}
+      allOf:
+        - $ref: "#/components/schemas/BaseResource"
+        - type: object
+          properties:
+            display_name:
+              type: string
+    book:
+      x-aep-resource:
+        type: bookstore.example.com/book
+        singular: book
+        plural: books
+        parents:
+          - publisher
+        patterns:
+          - publishers/{publisher_id}/books/{book_id}
+      allOf:
+        - $ref: "#/components/schemas/BaseResource"
+        - $ref: "#/components/schemas/BookExtra"
+        - type: object
+          properties:
+            slug:
+              type: string
+              x-aep-field:
+                behavior:
+                  - IMMUTABLE
+`
+	spec, rawJSON := loadTestSpec(t, allOfSpec, loader.Options{})
+	res, err := Generate(spec, rawJSON, Options{OASVersion: OASVersion32})
+	require.NoError(t, err)
+	require.True(t, res.HasActions())
+
+	// Shared BaseResource.path should only be targeted once (deduplicated).
+	basePathCount := 0
+	for _, act := range res.Overlay.Actions {
+		if act.Target == "$['components']['schemas']['BaseResource']['properties']['path']" {
+			basePathCount++
+		}
+	}
+	assert.Equal(t, 1, basePathCount)
+
+	merged, err := ApplyToMap(rawJSON, res.Overlay)
+	require.NoError(t, err)
+
+	schemas := merged["components"].(map[string]any)["schemas"].(map[string]any)
+
+	// Shared BaseResource gets behavior annotation (readOnly) without conflicting resource-specific x-order.
+	basePathProp := schemas["BaseResource"].(map[string]any)["properties"].(map[string]any)["path"].(map[string]any)
+	assert.Equal(t, true, basePathProp["readOnly"])
+	assert.NotContains(t, basePathProp, "x-order")
+
+	// Non-shared $ref schema (BookExtra) gets both behavior annotations AND x-order.
+	secretProp := schemas["BookExtra"].(map[string]any)["properties"].(map[string]any)["secret_key"].(map[string]any)
+	assert.Equal(t, true, secretProp["writeOnly"])
+	assert.Equal(t, true, secretProp["x-sensitive-data"])
+	assert.Contains(t, secretProp, "x-order")
+
+	// Inline allOf[2] property on book (`slug`) gets Immutable badge, note, and x-order.
+	bookAllOf := schemas["book"].(map[string]any)["allOf"].([]any)
+	slugProp := bookAllOf[2].(map[string]any)["properties"].(map[string]any)["slug"].(map[string]any)
+	assert.Contains(t, slugProp["description"], "Immutable after creation (AEP-203).")
+	assert.NotEmpty(t, slugProp["x-badges"])
+	assert.Contains(t, slugProp, "x-order")
+
+	// Re-running on merged spec is idempotent (0 actions, nil OverlayYAML).
+	mergedJSON, err := json.Marshal(merged)
+	require.NoError(t, err)
+	second, err := Generate(spec, mergedJSON, Options{OASVersion: OASVersion32})
+	require.NoError(t, err)
+	assert.False(t, second.HasActions())
+	assert.Nil(t, second.OverlayYAML)
 }
 
 func TestInvalidOASVersionReturnsError(t *testing.T) {

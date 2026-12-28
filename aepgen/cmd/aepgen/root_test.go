@@ -304,4 +304,20 @@ components:
 	getPrefixed := prefixedDoc["paths"].(map[string]any)["/v1/publishers/{publisher_id}"].(map[string]any)["get"].(map[string]any)
 	assert.Equal(t, "Get Publisher", getPrefixed["summary"])
 	assert.Equal(t, []any{"publisher"}, getPrefixed["tags"])
+
+	// 4. Re-running on an already-enriched spec skips writing an invalid empty `actions: []` file.
+	noopOverlayPath := filepath.Join(dir, "noop.overlay.yaml")
+	buf.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{
+		"docs", "overlay",
+		"--path-prefix", "v1/",
+		"-o", noopOverlayPath,
+		prefixedMergedPath,
+	})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "No overlay actions needed")
+	_, err = os.Stat(noopOverlayPath)
+	assert.True(t, os.IsNotExist(err), "empty overlay file must not be written")
 }

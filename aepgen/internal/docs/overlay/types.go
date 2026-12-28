@@ -78,6 +78,12 @@ type Options struct {
 type Result struct {
 	// Overlay is the structured OpenAPI Overlay v1.0.0 document.
 	Overlay *Document
-	// OverlayYAML is the deterministic YAML encoding of Overlay.
+	// OverlayYAML is the deterministic YAML encoding of Overlay, or nil when
+	// Overlay.Actions is empty (OpenAPI Overlay 1.0.0 requires actions minItems: 1).
 	OverlayYAML []byte
+}
+
+// HasActions reports whether the generated overlay contains at least one action.
+func (r *Result) HasActions() bool {
+	return r != nil && r.Overlay != nil && len(r.Overlay.Actions) > 0
 }

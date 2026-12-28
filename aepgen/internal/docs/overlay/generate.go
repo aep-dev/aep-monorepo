@@ -75,9 +75,13 @@ func Generate(spec *model.Spec, rawOpenAPIJSON []byte, opts Options) (*Result, e
 	g.indexResourceTypes()
 
 	doc := g.build()
-	yamlBytes, err := marshalYAML(doc)
-	if err != nil {
-		return nil, fmt.Errorf("encoding overlay YAML: %w", err)
+	var yamlBytes []byte
+	if len(doc.Actions) > 0 {
+		var err error
+		yamlBytes, err = marshalYAML(doc)
+		if err != nil {
+			return nil, fmt.Errorf("encoding overlay YAML: %w", err)
+		}
 	}
 
 	return &Result{
@@ -804,8 +808,16 @@ func (g *generator) enrichOperationDescription(c opSpec, rawOp map[string]any, e
 	return trimmed + "\n\n" + strings.Join(callouts, "\n\n")
 }
 
+type rawPropLocation struct {
+	segments  []pathSegment
+	schemaRef string // non-empty when the property lives inside a $ref'd component schema
+	rawProp   map[string]any
+}
+
 // buildSchemaActions emits Pass 2 schema property annotations (x-order, readOnly,
-// writeOnly, x-sensitive-data, Immutable badges/notes, resource_reference notes).
+// writeOnly, x-sensitive-data, Immutable badges/notes, resource_reference notes)
+// across both direct resource properties and composed `allOf` subschemas (inline
+// and local `$ref` branches).
 func (g *generator) buildSchemaActions() []Action {
 	if g.opts.DisableSchemaAnnotations {
 		return nil
@@ -815,43 +827,166 @@ func (g *generator) buildSchemaActions() []Action {
 		return nil
 	}
 
-	var actions []Action
-	for _, r := range g.orderedResources() {
+	rootSegs := make([]pathSegment, 0, len(schemaRootPath))
+	for _, s := range schemaRootPath {
+		rootSegs = append(rootSegs, keySeg(s))
+	}
+
+	// Count how many resources reference each local $ref schema via allOf so we
+	// avoid writing resource-specific x-order onto schemas shared across
+	// multiple resources.
+	refUseCount := make(map[string]int)
+	ordered := g.orderedResources()
+	for _, r := range ordered {
 		schemaKey, rawSchema := g.findResourceSchema(schemasObj, r)
 		if schemaKey == "" || rawSchema == nil {
 			continue
 		}
-		rawProps, ok := rawSchema["properties"].(map[string]any)
-		if !ok || len(rawProps) == 0 {
+		seenRefs := map[string]bool{schemaKey: true}
+		g.collectAllOfRefUsage(rawSchema, schemasObj, seenRefs, refUseCount)
+	}
+
+	var actions []Action
+	seenPropTargets := make(map[string]bool)
+	for _, r := range ordered {
+		schemaKey, rawSchema := g.findResourceSchema(schemasObj, r)
+		if schemaKey == "" || rawSchema == nil {
+			continue
+		}
+
+		baseSegs := append(append([]pathSegment{}, rootSegs...), keySeg(schemaKey))
+		propLocs := make(map[string]rawPropLocation)
+		g.collectSchemaProperties(rawSchema, baseSegs, "", rootSegs, schemasObj, map[string]bool{schemaKey: true}, propLocs)
+		if len(propLocs) == 0 {
 			continue
 		}
 
 		orderMap := computePropertyOrder(r.Fields)
 		for _, f := range r.Fields {
-			rawProp, ok := rawProps[f.JSONName].(map[string]any)
+			loc, ok := propLocs[f.JSONName]
 			if !ok {
 				continue
 			}
-			propUpdate, arrayRemovals := g.buildPropertyUpdate(f, rawProp, orderMap[f.JSONName])
+			target := jsonPathSegments(loc.segments...)
+			if seenPropTargets[target] {
+				continue
+			}
+			seenPropTargets[target] = true
+
+			order := orderMap[f.JSONName]
+			if loc.schemaRef != "" && refUseCount[loc.schemaRef] > 1 {
+				// Shared base schema referenced by multiple resources: keep behavior
+				// annotations, but skip resource-specific x-order.
+				order = 0
+			}
+
+			propUpdate, arrayRemovals := g.buildPropertyUpdate(f, loc.rawProp, order)
 			if len(propUpdate) == 0 {
 				continue
 			}
-			propPath := append(append([]string{}, schemaRootPath...), schemaKey, "properties", f.JSONName)
 			for _, propName := range arrayRemovals {
+				remSegs := append(append([]pathSegment{}, loc.segments...), keySeg(propName))
 				actions = append(actions, Action{
-					Target:      jsonPath(append(append([]string{}, propPath...), propName)...),
+					Target:      jsonPathSegments(remSegs...),
 					Description: fmt.Sprintf("Clear existing %s on %s.%s before replacing", propName, schemaKey, f.JSONName),
 					Remove:      true,
 				})
 			}
 			actions = append(actions, Action{
-				Target:      jsonPath(propPath...),
+				Target:      target,
 				Description: fmt.Sprintf("Annotate %s.%s field behavior and display order", schemaKey, f.JSONName),
 				Update:      propUpdate,
 			})
 		}
 	}
 	return actions
+}
+
+func (g *generator) collectAllOfRefUsage(rawSchema map[string]any, schemasObj map[string]any, seenInResource map[string]bool, counts map[string]int) {
+	allOf, ok := rawSchema["allOf"].([]any)
+	if !ok {
+		return
+	}
+	for _, entry := range allOf {
+		branch, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		if ref, _ := branch["$ref"].(string); ref != "" {
+			if refKey, target := resolveLocalSchemaRef(ref, schemasObj); refKey != "" && target != nil {
+				if !seenInResource[refKey] {
+					seenInResource[refKey] = true
+					counts[refKey]++
+					g.collectAllOfRefUsage(target, schemasObj, seenInResource, counts)
+				}
+			}
+			continue
+		}
+		g.collectAllOfRefUsage(branch, schemasObj, seenInResource, counts)
+	}
+}
+
+func (g *generator) collectSchemaProperties(
+	rawSchema map[string]any,
+	schemaSegs []pathSegment,
+	schemaRef string,
+	rootSegs []pathSegment,
+	schemasObj map[string]any,
+	visited map[string]bool,
+	out map[string]rawPropLocation,
+) {
+	if rawProps, ok := rawSchema["properties"].(map[string]any); ok {
+		for propName, v := range rawProps {
+			propMap, ok := v.(map[string]any)
+			if !ok {
+				continue
+			}
+			if _, already := out[propName]; already {
+				continue
+			}
+			segs := append(append([]pathSegment{}, schemaSegs...), keySeg("properties"), keySeg(propName))
+			out[propName] = rawPropLocation{
+				segments:  segs,
+				schemaRef: schemaRef,
+				rawProp:   propMap,
+			}
+		}
+	}
+
+	allOf, ok := rawSchema["allOf"].([]any)
+	if !ok {
+		return
+	}
+	for idx, entry := range allOf {
+		branch, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		if ref, _ := branch["$ref"].(string); ref != "" {
+			refKey, target := resolveLocalSchemaRef(ref, schemasObj)
+			if refKey == "" || target == nil || visited[refKey] {
+				continue
+			}
+			visited[refKey] = true
+			refSegs := append(append([]pathSegment{}, rootSegs...), keySeg(refKey))
+			g.collectSchemaProperties(target, refSegs, refKey, rootSegs, schemasObj, visited, out)
+			continue
+		}
+		branchSegs := append(append([]pathSegment{}, schemaSegs...), keySeg("allOf"), indexSeg(idx))
+		g.collectSchemaProperties(branch, branchSegs, schemaRef, rootSegs, schemasObj, visited, out)
+	}
+}
+
+func resolveLocalSchemaRef(ref string, schemasObj map[string]any) (string, map[string]any) {
+	for _, prefix := range []string{"#/components/schemas/", "#/definitions/"} {
+		if strings.HasPrefix(ref, prefix) {
+			key := strings.TrimPrefix(ref, prefix)
+			if target, ok := schemasObj[key].(map[string]any); ok {
+				return key, target
+			}
+		}
+	}
+	return "", nil
 }
 
 func (g *generator) buildPropertyUpdate(f *model.Field, rawProp map[string]any, order int) (map[string]any, []string) {
@@ -1296,11 +1431,23 @@ func extractSchemaDisplayName(v any) string {
 // bracket-notation JSONPath expression safe for OpenAPI paths containing '/',
 // '{', '}', ':', quotes, backslashes, or control characters.
 func jsonPath(segments ...string) string {
+	segs := make([]pathSegment, 0, len(segments))
+	for _, s := range segments {
+		segs = append(segs, keySeg(s))
+	}
+	return jsonPathSegments(segs...)
+}
+
+func jsonPathSegments(segments ...pathSegment) string {
 	var b strings.Builder
 	b.WriteByte('$')
 	for _, seg := range segments {
+		if seg.isIndex {
+			fmt.Fprintf(&b, "[%d]", seg.index)
+			continue
+		}
 		b.WriteString("['")
-		for _, r := range seg {
+		for _, r := range seg.key {
 			switch r {
 			case '\\':
 				b.WriteString(`\\`)

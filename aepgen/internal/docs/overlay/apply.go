@@ -11,16 +11,32 @@ import (
 	"unicode/utf8"
 )
 
+type pathSegment struct {
+	key     string
+	index   int
+	isIndex bool
+}
+
+func keySeg(k string) pathSegment {
+	return pathSegment{key: k}
+}
+
+func indexSeg(idx int) pathSegment {
+	return pathSegment{index: idx, isIndex: true}
+}
+
 // Apply merges an OpenAPI Overlay Document onto a base OpenAPI JSON document
 // and returns the resulting merged OpenAPI specification encoded as YAML.
 //
-// Supported JSONPath subset: Apply and ApplyToMap evaluate deterministic object
-// navigation paths starting at the document root ('$'), consisting of any
-// combination of RFC 9535 bracket-quoted member selectors (e.g.
-// "$['paths']['/publishers/{publisher_id}']['get']") and dot member-name
-// shorthands (e.g. "$.info.title"). Array index selectors, wildcards, recursive
-// descent, and filter expressions are not supported. Per OpenAPI Overlay 1.0.0,
-// a valid JSONPath target that matches no existing node is treated as a no-op.
+// Supported JSONPath subset: Apply and ApplyToMap evaluate deterministic path
+// navigation starting at the document root ('$'), consisting of any combination
+// of RFC 9535 bracket-quoted member selectors (e.g.
+// "$['paths']['/publishers/{publisher_id}']['get']"), non-negative integer
+// array index selectors (e.g. "$['components']['schemas']['book']['allOf'][0]"),
+// and dot member-name shorthands (e.g. "$.info.title"). Wildcards, slices,
+// negative indices, recursive descent, and filter expressions are not
+// supported. Per OpenAPI Overlay 1.0.0, a valid JSONPath target that matches no
+// existing node is treated as a no-op.
 func Apply(baseOpenAPIJSON []byte, doc *Document) ([]byte, error) {
 	merged, err := ApplyToMap(baseOpenAPIJSON, doc)
 	if err != nil {
@@ -143,35 +159,74 @@ func normalizeGenericMap(in map[string]any) (map[string]any, error) {
 	return decodeJSONMap(b)
 }
 
-// lookupMapAt traverses segments from root without allocating missing objects.
-// Returns (nil, false, nil) when any intermediate or leaf segment is absent or
-// nil, and returns an error if an existing node along the path is not an object.
-func lookupMapAt(root map[string]any, segments []string) (map[string]any, bool, error) {
-	cur := root
+// lookupMapAt traverses object keys and array indices from root without
+// allocating missing nodes. Returns (nil, false, nil) when any segment is
+// absent, nil, or out of bounds, and returns an error if the matched node (or
+// an intermediate node) has an incompatible type.
+func lookupMapAt(root map[string]any, segments []pathSegment) (map[string]any, bool, error) {
+	var cur any = root
 	for _, seg := range segments {
-		next, exists := cur[seg]
+		if seg.isIndex {
+			arr, ok := cur.([]any)
+			if !ok {
+				return nil, false, fmt.Errorf("array index [%d] applied to non-array", seg.index)
+			}
+			if seg.index < 0 || seg.index >= len(arr) {
+				return nil, false, nil
+			}
+			next := arr[seg.index]
+			if next == nil {
+				return nil, false, nil
+			}
+			cur = next
+			continue
+		}
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false, fmt.Errorf("member %q applied to non-object", seg.key)
+		}
+		next, exists := m[seg.key]
 		if !exists || next == nil {
 			return nil, false, nil
 		}
-		child, ok := next.(map[string]any)
-		if !ok {
-			return nil, false, fmt.Errorf("segment %q does not resolve to an object", seg)
-		}
-		cur = child
-	}
-	return cur, true, nil
-}
-
-func removeAt(root map[string]any, segments []string) {
-	cur := root
-	for _, seg := range segments[:len(segments)-1] {
-		next, ok := cur[seg].(map[string]any)
-		if !ok {
-			return
-		}
 		cur = next
 	}
-	delete(cur, segments[len(segments)-1])
+	target, ok := cur.(map[string]any)
+	if !ok {
+		return nil, false, fmt.Errorf("target does not resolve to an object")
+	}
+	return target, true, nil
+}
+
+func removeAt(root map[string]any, segments []pathSegment) {
+	var cur any = root
+	for _, seg := range segments[:len(segments)-1] {
+		if seg.isIndex {
+			arr, ok := cur.([]any)
+			if !ok || seg.index < 0 || seg.index >= len(arr) {
+				return
+			}
+			cur = arr[seg.index]
+		} else {
+			m, ok := cur.(map[string]any)
+			if !ok {
+				return
+			}
+			cur = m[seg.key]
+		}
+		if cur == nil {
+			return
+		}
+	}
+	last := segments[len(segments)-1]
+	if last.isIndex {
+		// Removing an array element requires mutating the parent slot; our
+		// overlay generator only emits remove actions on object properties.
+		return
+	}
+	if m, ok := cur.(map[string]any); ok {
+		delete(m, last.key)
+	}
 }
 
 // deepMerge merges src into dst following OpenAPI Overlay 1.0.0 update
@@ -234,14 +289,15 @@ func cloneAny(v any) any {
 }
 
 // parseJSONPath parses root ('$'), RFC 9535 dot member-name shorthands
-// ('$.info.title'), and RFC 9535 bracket-quoted member selectors
-// ("$['paths']['/publishers/{publisher_id}']['get']").
-func parseJSONPath(expr string) ([]string, error) {
+// ('$.info.title'), RFC 9535 bracket-quoted member selectors
+// ("$['paths']['/publishers/{publisher_id}']['get']"), and non-negative
+// integer array index selectors ("$['components']['schemas']['book']['allOf'][0]").
+func parseJSONPath(expr string) ([]pathSegment, error) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" || expr[0] != '$' {
 		return nil, fmt.Errorf("JSONPath must start with '$'")
 	}
-	var segments []string
+	var segments []pathSegment
 	i := 1
 	for i < len(expr) {
 		switch expr[i] {
@@ -251,31 +307,61 @@ func parseJSONPath(expr string) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			segments = append(segments, seg)
+			segments = append(segments, keySeg(seg))
 			i = next
 		case '[':
 			i++
 			if i >= len(expr) {
 				return nil, fmt.Errorf("unterminated '[' at position %d", i-1)
 			}
-			quote := expr[i]
-			if quote != '\'' && quote != '"' {
-				return nil, fmt.Errorf("expected quoted key inside brackets at position %d", i)
+			ch := expr[i]
+			switch {
+			case ch == '\'' || ch == '"':
+				seg, next, err := parseQuotedKey(expr, i, ch)
+				if err != nil {
+					return nil, err
+				}
+				if next >= len(expr) || expr[next] != ']' {
+					return nil, fmt.Errorf("unterminated bracket segment at position %d", next)
+				}
+				i = next + 1 // consume ']'
+				segments = append(segments, keySeg(seg))
+			case ch >= '0' && ch <= '9':
+				idx, next, err := parseArrayIndex(expr, i)
+				if err != nil {
+					return nil, err
+				}
+				if next >= len(expr) || expr[next] != ']' {
+					return nil, fmt.Errorf("unterminated array index segment at position %d", next)
+				}
+				i = next + 1 // consume ']'
+				segments = append(segments, indexSeg(idx))
+			default:
+				return nil, fmt.Errorf("expected quoted key or non-negative integer index inside brackets at position %d", i)
 			}
-			seg, next, err := parseQuotedKey(expr, i, quote)
-			if err != nil {
-				return nil, err
-			}
-			if next >= len(expr) || expr[next] != ']' {
-				return nil, fmt.Errorf("unterminated bracket segment at position %d", next)
-			}
-			i = next + 1 // consume ']'
-			segments = append(segments, seg)
 		default:
 			return nil, fmt.Errorf("unexpected character %q at position %d", expr[i], i)
 		}
 	}
 	return segments, nil
+}
+
+// parseArrayIndex parses an RFC 9535 non-negative integer index (no leading
+// zeros except "0" itself).
+func parseArrayIndex(expr string, start int) (int, int, error) {
+	i := start
+	for i < len(expr) && expr[i] >= '0' && expr[i] <= '9' {
+		i++
+	}
+	raw := expr[start:i]
+	if len(raw) > 1 && raw[0] == '0' {
+		return 0, i, fmt.Errorf("invalid array index %q with leading zero at position %d", raw, start)
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 0 {
+		return 0, i, fmt.Errorf("invalid array index %q at position %d", raw, start)
+	}
+	return v, i, nil
 }
 
 // parseDotMemberName parses an RFC 9535 member-name-shorthand:

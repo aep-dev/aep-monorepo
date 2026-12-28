@@ -71,15 +71,23 @@ func newDocsOverlayCommand() *cobra.Command {
 			}
 
 			if outFile == "" && mergedFile == "" {
+				if !res.HasActions() {
+					fmt.Fprintln(cmd.ErrOrStderr(), "No overlay actions needed.")
+					return nil
+				}
 				_, err = cmd.OutOrStdout().Write(res.OverlayYAML)
 				return err
 			}
 
 			if outFile != "" {
-				if err := writeOutputFile(outFile, res.OverlayYAML); err != nil {
-					return err
+				if !res.HasActions() {
+					fmt.Fprintf(cmd.OutOrStdout(), "No overlay actions needed; skipped writing %s\n", outFile)
+				} else {
+					if err := writeOutputFile(outFile, res.OverlayYAML); err != nil {
+						return err
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "Wrote OpenAPI overlay (%d actions) to %s\n", len(res.Overlay.Actions), outFile)
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "Wrote OpenAPI overlay (%d actions) to %s\n", len(res.Overlay.Actions), outFile)
 			}
 
 			if mergedFile != "" {
