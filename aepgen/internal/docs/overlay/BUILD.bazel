@@ -1,0 +1,29 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "overlay",
+    srcs = [
+        "apply.go",
+        "generate.go",
+        "types.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/docs/overlay",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = [
+        "//aepgen/internal/model",
+        "@in_gopkg_yaml_v3//:yaml_v3",
+    ],
+)
+
+go_test(
+    name = "overlay_test",
+    srcs = ["overlay_test.go"],
+    embed = [":overlay"],
+    deps = [
+        "//aepgen/internal/loader",
+        "//aepgen/internal/model",
+        "@com_github_ghodss_yaml//:yaml",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

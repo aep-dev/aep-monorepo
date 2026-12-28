@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/aep-dev/aep-monorepo/aepgen/internal/docs/overlay"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/gen"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/manifest"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 const testSpecYAML = `
@@ -190,4 +192,132 @@ func TestCLIGenerateTerraformProvider(t *testing.T) {
 		_, err := os.Stat(filepath.Join(outDir, rel))
 		assert.NoError(t, err, "expected generated file %s to exist", rel)
 	}
+}
+
+func TestCLIDocsOverlay(t *testing.T) {
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "bookstore.yaml")
+	require.NoError(t, os.WriteFile(specPath, []byte(testSpecYAML), 0o644))
+
+	// 1. Default stdout output parsed structurally as an OpenAPI Overlay v1.0.0 document.
+	var buf bytes.Buffer
+	cmd := NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"docs", "overlay", specPath})
+	require.NoError(t, cmd.Execute())
+
+	var parsedOverlay overlay.Document
+	require.NoError(t, yaml.Unmarshal(buf.Bytes(), &parsedOverlay))
+	assert.Equal(t, overlay.SpecVersion, parsedOverlay.Overlay)
+	assert.NotEmpty(t, parsedOverlay.Actions)
+
+	// 2. Write overlay + pre-merged OpenAPI YAML in OAS 3.1 mode, also verifying
+	// that passing --path-prefix with an aepc YAML input does not break path lookups.
+	overlayPath := filepath.Join(dir, "docs", "openapi.overlay.yaml")
+	mergedPath := filepath.Join(dir, "docs", "openapi.docs.yaml")
+	buf.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{
+		"docs", "overlay",
+		"--oas-version", "3.1",
+		"--path-prefix", "v1/",
+		"-o", overlayPath,
+		"--merged", mergedPath,
+		specPath,
+	})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "Wrote OpenAPI overlay")
+	assert.Contains(t, buf.String(), "Wrote merged OpenAPI spec")
+
+	overlayData, err := os.ReadFile(overlayPath)
+	require.NoError(t, err)
+	var oas31Overlay overlay.Document
+	require.NoError(t, yaml.Unmarshal(overlayData, &oas31Overlay))
+	assert.Equal(t, overlay.SpecVersion, oas31Overlay.Overlay)
+
+	mergedData, err := os.ReadFile(mergedPath)
+	require.NoError(t, err)
+	var mergedDoc map[string]any
+	require.NoError(t, yaml.Unmarshal(mergedData, &mergedDoc))
+	assert.Contains(t, mergedDoc, "x-tagGroups")
+	paths := mergedDoc["paths"].(map[string]any)
+	createPub := paths["/publishers"].(map[string]any)["post"].(map[string]any)
+	assert.Equal(t, "Create Publisher", createPub["summary"])
+	assert.Contains(t, createPub["description"], "Client-Specified ID (AEP-133)")
+
+	// 3. Unnormalized --path-prefix ("v1/") against a prefixed OpenAPI input matches both loader and overlay.
+	prefixedOpenAPI := `
+openapi: "3.1.0"
+info:
+  title: Prefixed Bookstore
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com
+paths:
+  /v1/publishers/{publisher_id}:
+    get:
+      parameters:
+        - name: publisher_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/publisher"
+components:
+  schemas:
+    publisher:
+      type: object
+      x-aep-resource:
+        type: bookstore.example.com/publisher
+        singular: publisher
+        plural: publishers
+        patterns:
+          - publishers/{publisher_id}
+      properties:
+        path: { type: string, readOnly: true }
+`
+	prefixedSpecPath := filepath.Join(dir, "prefixed.yaml")
+	prefixedMergedPath := filepath.Join(dir, "prefixed.docs.yaml")
+	require.NoError(t, os.WriteFile(prefixedSpecPath, []byte(prefixedOpenAPI), 0o644))
+
+	buf.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{
+		"docs", "overlay",
+		"--path-prefix", "v1/",
+		"--merged", prefixedMergedPath,
+		prefixedSpecPath,
+	})
+	require.NoError(t, cmd.Execute())
+
+	prefixedMergedData, err := os.ReadFile(prefixedMergedPath)
+	require.NoError(t, err)
+	var prefixedDoc map[string]any
+	require.NoError(t, yaml.Unmarshal(prefixedMergedData, &prefixedDoc))
+	getPrefixed := prefixedDoc["paths"].(map[string]any)["/v1/publishers/{publisher_id}"].(map[string]any)["get"].(map[string]any)
+	assert.Equal(t, "Get Publisher", getPrefixed["summary"])
+	assert.Equal(t, []any{"publisher"}, getPrefixed["tags"])
+
+	// 4. Re-running on an already-enriched spec skips writing an invalid empty `actions: []` file.
+	noopOverlayPath := filepath.Join(dir, "noop.overlay.yaml")
+	buf.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{
+		"docs", "overlay",
+		"--path-prefix", "v1/",
+		"-o", noopOverlayPath,
+		prefixedMergedPath,
+	})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, buf.String(), "No overlay actions needed")
+	_, err = os.Stat(noopOverlayPath)
+	assert.True(t, os.IsNotExist(err), "empty overlay file must not be written")
 }

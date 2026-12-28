@@ -244,7 +244,16 @@ func (l *lowerer) lowerResource(key string, r *api.Resource) (*Resource, error) 
 
 	if r.Schema != nil {
 		res.Description = r.Schema.Description
-		fields, err := l.lowerObjectFields(r.Schema, pascalSingular, map[string]bool{pascalSingular: true}, true)
+		resourceSchema := r.Schema
+		stack := map[string]bool{pascalSingular: true}
+		if len(resourceSchema.AllOf) > 0 {
+			merged, err := l.mergeAllOf(resourceSchema, stack)
+			if err != nil {
+				return nil, err
+			}
+			resourceSchema = merged
+		}
+		fields, err := l.lowerObjectFields(resourceSchema, pascalSingular, stack, true)
 		if err != nil {
 			return nil, err
 		}
