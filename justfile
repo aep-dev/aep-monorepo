@@ -26,3 +26,10 @@ fix:
 # Verify internal monorepo dependencies are synchronized
 check:
     bazel run //:check
+
+# Build prerequisites (aepcli, aep-mcp-server) and run the AEP modality eval suite
+eval *args:
+    bazel build //aepcli/cmd/aepcli:aepcli
+    (cd aep-lib-ts && npm run build)
+    (cd aep-mcp-server && npm run build)
+    bazel run //evals/cmd/aep-eval -- {{args}}
