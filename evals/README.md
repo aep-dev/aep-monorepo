@@ -55,6 +55,7 @@ Run `bazel run //evals/cmd/aep-eval -- --list-scenarios` to list all scenarios:
 - `bookstore-nested`: Nested `publisher` → `book` lifecycle (create publisher, create 2 books, list, update 1, delete 1, list).
 - `bookstore-triage`: Branching data-dependent lifecycle with server-generated publisher IDs and conditional CRUD over pre-seeded books.
 - `github-triage`: GitHub repository label + issue triage comparing native GitHub REST (`native-rest`) vs. the GitHub-to-AEP adapter (`rest`, `aepcli`, `aep-mcp`).
+- `forge-triage`: Blinded CodeVault (`tags` + `tickets`) A/B evaluation over the same GitHub simulator comparing a 1:1 non-AEP GitHub-shaped passthrough (`native-rest`) vs. a blinded AEP adapter (`rest`, `aepcli`, `aep-mcp`) with no pre-training name bias.
 
 ## GitHub AEP Adapter
 

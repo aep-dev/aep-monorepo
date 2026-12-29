@@ -65,6 +65,7 @@ func Registry() map[string]Scenario {
 		"bookstore-nested": BookstoreNested(),
 		"bookstore-triage": BookstoreTriage(),
 		"github-triage":    GitHubTriage(),
+		"forge-triage":     ForgeTriage(),
 	}
 }
 
@@ -78,12 +79,7 @@ func Get(name string) (Scenario, bool) {
 // so that prompt wording stays identical across all three modalities.
 func modalityInstruction(modality Modality, apiURL, openAPIURL, cliBin string) string {
 	switch modality {
-	case ModalityNativeREST:
-		return fmt.Sprintf(
-			"Use the native GitHub REST HTTP API directly (e.g., via curl). The API base URL is %s and its OpenAPI specification is at %s. Do NOT use aepcli or any MCP tools.",
-			apiURL, openAPIURL,
-		)
-	case ModalityREST:
+	case ModalityNativeREST, ModalityREST:
 		return fmt.Sprintf(
 			"Use the REST HTTP API directly (e.g., via curl). The API base URL is %s and its OpenAPI specification is at %s. Do NOT use aepcli or any MCP tools.",
 			apiURL, openAPIURL,

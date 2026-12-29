@@ -4,6 +4,8 @@ go_library(
     name = "githubadapter",
     srcs = [
         "adapter.go",
+        "blinded_aep.go",
+        "blinded_nonaep.go",
         "openapi.go",
     ],
     importpath = "github.com/aep-dev/aep-monorepo/evals/internal/githubadapter",
@@ -16,7 +18,10 @@ go_library(
 
 go_test(
     name = "githubadapter_test",
-    srcs = ["adapter_test.go"],
+    srcs = [
+        "adapter_test.go",
+        "blinded_test.go",
+    ],
     embed = [":githubadapter"],
     deps = [
         "//aep-lib-go/pkg/api",

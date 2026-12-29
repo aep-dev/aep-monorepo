@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "scenario",
     srcs = [
+        "forge.go",
         "github.go",
         "scenario.go",
     ],
@@ -20,6 +21,7 @@ go_library(
 go_test(
     name = "scenario_test",
     srcs = [
+        "forge_test.go",
         "github_test.go",
         "scenario_test.go",
     ],
