@@ -6,6 +6,8 @@ Benchmark results comparing **token usage**, **accuracy**, **HTTP calls**, and *
 - **`aepcli`** — Dynamically generated CLI (`//aepcli/cmd/aepcli:aepcli`) pointed at `/openapi.json`
 - **`aep-mcp`** — MCP stdio server (`aep-mcp-server/src/bin.js`) pointed at `/openapi.json`
 
+> See [REPORT-gemini.md](REPORT-gemini.md) for direct Google Gemini API (`gemini-4-hydrogen`) benchmark results.
+
 ---
 
 ## Run Metadata

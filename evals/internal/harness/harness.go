@@ -67,7 +67,7 @@ type Harness interface {
 	Run(ctx context.Context, req RunRequest) (RunResult, error)
 }
 
-// ByName returns a harness adapter for the given name ("agy", "claude", "codex", "pi").
+// ByName returns a harness adapter for the given name ("agy", "claude", "codex", "gemini", "pi").
 func ByName(name string) (Harness, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "agy", "antigravity":
@@ -76,10 +76,12 @@ func ByName(name string) (Harness, error) {
 		return &ClaudeHarness{}, nil
 	case "codex":
 		return &CodexHarness{}, nil
+	case "gemini", "gemini-api":
+		return &GeminiHarness{}, nil
 	case "pi":
 		return &PiHarness{}, nil
 	default:
-		return nil, fmt.Errorf("unknown harness %q (supported: agy, claude, codex, pi)", name)
+		return nil, fmt.Errorf("unknown harness %q (supported: agy, claude, codex, gemini, pi)", name)
 	}
 }
 
@@ -102,6 +104,8 @@ func DetectVersion(ctx context.Context, h Harness) string {
 		if bin == "" {
 			bin = "codex"
 		}
+	case *GeminiHarness:
+		return "interactions-v1"
 	case *PiHarness:
 		bin = v.Binary
 		if bin == "" {

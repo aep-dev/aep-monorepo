@@ -1,6 +1,6 @@
 ---
 name: aep-modality-eval
-description: Run the AEP modality evaluation suite (REST vs aepcli vs aep-mcp-server) using the user's current agent harness (agy, claude, codex, or pi) and report a token usage and accuracy comparison table.
+description: Run the AEP modality evaluation suite (REST vs aepcli vs aep-mcp-server) using the user's current agent harness (agy, claude, codex, gemini, or pi) and report a token usage and accuracy comparison table.
 ---
 
 # AEP Modality Eval Skill
@@ -29,7 +29,7 @@ Run from the monorepo root via `just eval` (or directly via `bazel run //evals/c
 
 ```bash
 just eval \
-  --harness <agy|claude|codex|pi> \
+  --harness <agy|claude|codex|gemini|pi> \
   --scenario <book-crud|bookstore-nested|bookstore-triage> \
   --trials <1|3> \
   --out-md evals/results/latest.md \

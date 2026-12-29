@@ -6,7 +6,9 @@ go_library(
         "agy.go",
         "claude.go",
         "codex.go",
+        "gemini.go",
         "harness.go",
+        "mcp_client.go",
         "mock.go",
         "pi.go",
     ],
@@ -17,6 +19,10 @@ go_library(
 
 go_test(
     name = "harness_test",
-    srcs = ["harness_test.go"],
+    srcs = [
+        "gemini_test.go",
+        "harness_test.go",
+    ],
     embed = [":harness"],
+    deps = ["//evals/internal/scenario"],
 )

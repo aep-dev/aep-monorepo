@@ -18,7 +18,7 @@ import (
 
 func main() {
 	var (
-		harnessName   = flag.String("harness", "agy", "Agent harness CLI to invoke (agy, claude, codex, pi)")
+		harnessName   = flag.String("harness", "agy", "Agent harness to invoke (agy, claude, codex, gemini, pi)")
 		modelName     = flag.String("model", "", "Optional model identifier passed to the harness")
 		scenarioName  = flag.String("scenario", "book-crud", "Eval scenario name (use --list-scenarios to see all)")
 		modalitiesRaw = flag.String("modalities", "rest,aepcli,aep-mcp", "Comma-separated modalities to evaluate")

@@ -6,7 +6,7 @@ Benchmark suite measuring **token usage**, **accuracy**, and **efficiency** of A
 2. **`aepcli`** — Using the dynamically generated [aepcli](../aepcli) CLI pointed at `/openapi.json`.
 3. **`aep-mcp`** — Using the [aep-mcp-server](../aep-mcp-server) MCP stdio server pointed at `/openapi.json`.
 
-> **Latest Results**: See [REPORT.md](REPORT.md) for the latest benchmark comparison tables, run metadata (date, model, harness, version), and token usage breakdown.
+> **Latest Results**: See [REPORT.md](REPORT.md) (`agy`) and [REPORT-gemini.md](REPORT-gemini.md) (Direct Google Gemini API — `gemini-4-hydrogen`) for benchmark comparison tables, run metadata, and token usage breakdowns.
 
 ## How It Works
 
@@ -14,7 +14,7 @@ For every `(modality, trial)` pair, `aep-eval`:
 1. Boots a fresh, ephemeral in-memory [aepbase](../aepbase) server on a random localhost port, seeded with the scenario's resource definitions.
 2. Wraps `aepbase` with a **recording HTTP middleware** that logs every request/response made by the agent (excluding setup and grader inspection).
 3. Creates a fresh empty temporary working directory so the agent cannot read `aep-monorepo` source code or `AGENTS.md`.
-4. Invokes the user's locally authenticated agent harness (`agy`, `claude`, `codex`, or `pi`) so evaluations run on the user's own quota—no separate API keys required.
+4. Invokes the selected agent harness (`agy`, `claude`, `codex`, `gemini` via the Interactions API with `GEMINI_API_KEY`, or `pi`).
 5. Parses the harness's structured JSON/NDJSON stream for the resolved **model name**, **token usage** (input, cache read/write, output, total), **turns**, **tool calls**, and **latency**.
 6. Grades accuracy deterministically (0–100% + strict pass/fail):
    - **50% Final Server State**: Direct inspection of `aepbase` (updated fields intact, deleted resource returns 404, no stray resources).
@@ -40,11 +40,12 @@ just eval --harness agy --scenario bookstore-nested --trials 1
 
 ### Supported Harnesses
 
-| Harness | CLI Flag | Underlying Command |
+| Harness | CLI Flag | Underlying Command / API |
 | :--- | :--- | :--- |
 | Antigravity | `--harness agy` | `agy -p --output-format stream-json --dangerously-skip-permissions --disable-slash-commands` |
 | Claude Code | `--harness claude` | `claude -p --output-format stream-json --verbose --dangerously-skip-permissions --strict-mcp-config` |
 | OpenAI Codex | `--harness codex` | `codex exec --json --full-auto --skip-git-repo-check` |
+| Google Gemini API | `--harness gemini` | Direct Google Gemini Interactions API (`POST /v1/interactions`, `GEMINI_API_KEY`, default `gemini-4-hydrogen`) |
 | Pi | `--harness pi` | `pi -p --mode json --no-session` |
 
 ### Built-In Scenarios
