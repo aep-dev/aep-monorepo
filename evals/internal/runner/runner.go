@@ -41,7 +41,11 @@ func Run(ctx context.Context, cfg Config) (report.EvalReport, error) {
 		cfg.NodeBin = "node"
 	}
 	if len(cfg.Modalities) == 0 {
-		cfg.Modalities = scenario.AllModalities()
+		if len(cfg.Scenario.DefaultModalities) > 0 {
+			cfg.Modalities = cfg.Scenario.DefaultModalities
+		} else {
+			cfg.Modalities = scenario.AllModalities()
+		}
 	}
 
 	var baselineInputTokens int
@@ -107,17 +111,32 @@ func runSingleTrial(ctx context.Context, cfg Config, mod scenario.Modality, tria
 		Trial:    trial,
 	}
 
-	srv, err := server.Start(cfg.Scenario.Definitions...)
-	if err != nil {
-		return tr, fmt.Errorf("start eval server: %w", err)
-	}
-	defer srv.Close()
-
-	if cfg.Scenario.Seed != nil {
-		if err := cfg.Scenario.Seed(srv); err != nil {
-			return tr, fmt.Errorf("seed scenario state: %w", err)
+	var (
+		srv     *server.EvalServer
+		gradeFn func(string) scenario.Grade
+		err     error
+	)
+	if cfg.Scenario.StartTarget != nil {
+		srv, gradeFn, err = cfg.Scenario.StartTarget(mod)
+		if err != nil {
+			return tr, fmt.Errorf("start eval target: %w", err)
+		}
+	} else {
+		srv, err = server.Start(cfg.Scenario.Definitions...)
+		if err != nil {
+			return tr, fmt.Errorf("start eval server: %w", err)
+		}
+		if cfg.Scenario.Seed != nil {
+			if err := cfg.Scenario.Seed(srv); err != nil {
+				srv.Close()
+				return tr, fmt.Errorf("seed scenario state: %w", err)
+			}
+		}
+		gradeFn = func(out string) scenario.Grade {
+			return cfg.Scenario.Grade(srv, out)
 		}
 	}
+	defer srv.Close()
 
 	workDir, err := os.MkdirTemp("", fmt.Sprintf("aep-eval-%s-%d-*", mod, trial))
 	if err != nil {
@@ -151,6 +170,6 @@ func runSingleTrial(ctx context.Context, cfg Config, mod scenario.Modality, tria
 
 	runRes, runErr := cfg.Harness.Run(ctx, req)
 	tr.Run = runRes
-	tr.Grade = cfg.Scenario.Grade(srv, runRes.FinalOutput)
+	tr.Grade = gradeFn(runRes.FinalOutput)
 	return tr, runErr
 }

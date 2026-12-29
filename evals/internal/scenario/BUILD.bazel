@@ -2,19 +2,27 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "scenario",
-    srcs = ["scenario.go"],
+    srcs = [
+        "github.go",
+        "scenario.go",
+    ],
     importpath = "github.com/aep-dev/aep-monorepo/evals/internal/scenario",
     visibility = ["//evals:__subpackages__"],
     deps = [
         "//aep-lib-go/pkg/openapi",
         "//aepbase/pkg/meta",
+        "//evals/internal/githubadapter",
+        "//evals/internal/githubsim",
         "//evals/internal/server",
     ],
 )
 
 go_test(
     name = "scenario_test",
-    srcs = ["scenario_test.go"],
+    srcs = [
+        "github_test.go",
+        "scenario_test.go",
+    ],
     embed = [":scenario"],
     deps = ["//evals/internal/server"],
 )

@@ -93,6 +93,44 @@ func Start(defs ...meta.ResourceDefinition) (*EvalServer, error) {
 	return es, nil
 }
 
+// StartHandler creates and starts an ephemeral HTTP server hosting an arbitrary
+// http.Handler wrapped with the same recording HTTP middleware as Start.
+// Used for non-aepbase systems under test such as the GitHub REST simulator and
+// GitHub-to-AEP adapter.
+func StartHandler(openAPIPath string, buildHandler func(baseURL string) http.Handler, onClose func()) (*EvalServer, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("listen tcp: %w", err)
+	}
+
+	baseURL := "http://" + ln.Addr().String()
+	rawHandler := buildHandler(baseURL)
+
+	es := &EvalServer{
+		URL:         baseURL,
+		OpenAPIURL:  baseURL + openAPIPath,
+		listener:    ln,
+		rawHandler:  rawHandler,
+		recordCalls: true,
+	}
+	if onClose != nil {
+		es.closeDB = func() error {
+			onClose()
+			return nil
+		}
+	}
+
+	es.httpServer = &http.Server{
+		Handler: http.HandlerFunc(es.serveHTTP),
+	}
+
+	go func() {
+		_ = es.httpServer.Serve(ln)
+	}()
+
+	return es, nil
+}
+
 // SetRecording toggles whether incoming HTTP requests are added to the trace.
 func (es *EvalServer) SetRecording(enabled bool) {
 	es.mu.Lock()

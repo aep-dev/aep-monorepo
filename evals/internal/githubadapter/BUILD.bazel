@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "githubadapter",
+    srcs = [
+        "adapter.go",
+        "openapi.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/evals/internal/githubadapter",
+    visibility = ["//evals:__subpackages__"],
+    deps = [
+        "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/openapi",
+    ],
+)
+
+go_test(
+    name = "githubadapter_test",
+    srcs = ["adapter_test.go"],
+    embed = [":githubadapter"],
+    deps = [
+        "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/openapi",
+        "//evals/internal/githubsim",
+    ],
+)

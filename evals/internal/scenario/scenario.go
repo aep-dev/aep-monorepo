@@ -16,9 +16,10 @@ import (
 type Modality string
 
 const (
-	ModalityREST Modality = "rest"
-	ModalityCLI  Modality = "aepcli"
-	ModalityMCP  Modality = "aep-mcp"
+	ModalityNativeREST Modality = "native-rest"
+	ModalityREST       Modality = "rest"
+	ModalityCLI        Modality = "aepcli"
+	ModalityMCP        Modality = "aep-mcp"
 )
 
 // AllModalities returns the canonical ordered list of supported modalities.
@@ -45,10 +46,14 @@ type Grade struct {
 
 // Scenario defines a reproducible AEP lifecycle benchmark and its grader.
 type Scenario struct {
-	Name        string
-	Description string
-	Definitions []meta.ResourceDefinition
-	Seed        func(srv *server.EvalServer) error
+	Name              string
+	Description       string
+	DefaultModalities []Modality
+	Definitions       []meta.ResourceDefinition
+	Seed              func(srv *server.EvalServer) error
+	// StartTarget optionally overrides the default aepbase EvalServer startup
+	// (e.g. for adapter scenarios comparing native upstream REST vs AEP adapter).
+	StartTarget func(modality Modality) (srv *server.EvalServer, gradeFn func(agentOutput string) Grade, err error)
 	BuildPrompt func(modality Modality, apiURL, openAPIURL, cliBin string) string
 	Grade       func(srv *server.EvalServer, agentOutput string) Grade
 }
@@ -59,6 +64,7 @@ func Registry() map[string]Scenario {
 		"book-crud":        BookCRUD(),
 		"bookstore-nested": BookstoreNested(),
 		"bookstore-triage": BookstoreTriage(),
+		"github-triage":    GitHubTriage(),
 	}
 }
 
@@ -72,6 +78,11 @@ func Get(name string) (Scenario, bool) {
 // so that prompt wording stays identical across all three modalities.
 func modalityInstruction(modality Modality, apiURL, openAPIURL, cliBin string) string {
 	switch modality {
+	case ModalityNativeREST:
+		return fmt.Sprintf(
+			"Use the native GitHub REST HTTP API directly (e.g., via curl). The API base URL is %s and its OpenAPI specification is at %s. Do NOT use aepcli or any MCP tools.",
+			apiURL, openAPIURL,
+		)
 	case ModalityREST:
 		return fmt.Sprintf(
 			"Use the REST HTTP API directly (e.g., via curl). The API base URL is %s and its OpenAPI specification is at %s. Do NOT use aepcli or any MCP tools.",
