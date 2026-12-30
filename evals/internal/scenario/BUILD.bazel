@@ -2,11 +2,15 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "scenario",
-    srcs = ["scenario.go"],
+    srcs = [
+        "advanced.go",
+        "scenario.go",
+    ],
     importpath = "github.com/aep-dev/aep-monorepo/evals/internal/scenario",
     visibility = ["//evals:__subpackages__"],
     deps = [
         "//aep-lib-go/pkg/openapi",
+        "//aepbase/pkg/aepbase",
         "//aepbase/pkg/meta",
         "//evals/internal/server",
     ],

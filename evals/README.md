@@ -54,6 +54,8 @@ Run `bazel run //evals/cmd/aep-eval -- --list-scenarios` to list all scenarios:
 - `book-crud`: Flat `book` resource lifecycle (create 2, list, update 1, delete 1, list).
 - `bookstore-nested`: Nested `publisher` → `book` lifecycle (create publisher, create 2 books, list, update 1, delete 1, list).
 - `bookstore-triage`: Branching data-dependent lifecycle with server-generated publisher IDs and conditional CRUD over pre-seeded books.
+- `aep-assertions`: Precision stress test covering AEP-160 CEL filtering, AEP-158 multi-page pagination, AEP-134 merge-patch null-clearing, AEP-156 singleton resources, AEP-136/AEP-151 async custom-method LRO polling, and AEP-135 `?force=true` cascade deletes.
+- `enterprise-catalog`: 25-resource multi-domain scale benchmark (~592 KB OpenAPI) testing API discovery and token efficiency across a task touching 4 of 25 resources.
 
 ## Offline Unit Tests
 

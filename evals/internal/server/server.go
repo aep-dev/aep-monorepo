@@ -29,6 +29,19 @@ type TraceEntry struct {
 	RespBytes  int           `json:"resp_bytes"`
 }
 
+// CustomMethod defines a custom method to register on an aepbase resource.
+type CustomMethod struct {
+	ResourceSingular string
+	MethodName       string
+	Config           aepbase.CustomMethodConfig
+}
+
+// StartOptions configures an EvalServer instance.
+type StartOptions struct {
+	Definitions   []meta.ResourceDefinition
+	CustomMethods []CustomMethod
+}
+
 // EvalServer hosts an ephemeral in-memory aepbase server wrapped with a
 // recording HTTP middleware so every request made by an agent (via REST,
 // aepcli, or aep-mcp-server) is captured independently of the modality.
@@ -38,6 +51,7 @@ type EvalServer struct {
 
 	httpServer  *http.Server
 	listener    net.Listener
+	state       *aepbase.State
 	rawHandler  http.Handler
 	closeDB     func() error
 	mu          sync.Mutex
@@ -48,6 +62,12 @@ type EvalServer struct {
 // Start creates and starts an ephemeral in-memory aepbase server seeded with
 // the provided resource definitions (parents must precede children).
 func Start(defs ...meta.ResourceDefinition) (*EvalServer, error) {
+	return StartWithOptions(StartOptions{Definitions: defs})
+}
+
+// StartWithOptions creates and starts an ephemeral in-memory aepbase server
+// with resource definitions and custom method registrations.
+func StartWithOptions(opts StartOptions) (*EvalServer, error) {
 	d, err := db.Init(":memory:")
 	if err != nil {
 		return nil, fmt.Errorf("init in-memory sqlite: %w", err)
@@ -67,6 +87,7 @@ func Start(defs ...meta.ResourceDefinition) (*EvalServer, error) {
 		URL:         baseURL,
 		OpenAPIURL:  baseURL + "/openapi.json",
 		listener:    ln,
+		state:       state,
 		rawHandler:  rawHandler,
 		closeDB:     d.Close,
 		recordCalls: false,
@@ -82,15 +103,27 @@ func Start(defs ...meta.ResourceDefinition) (*EvalServer, error) {
 
 	// Seed resource definitions before enabling trace recording so setup calls
 	// are not counted as agent traffic.
-	for _, def := range defs {
+	for _, def := range opts.Definitions {
 		if err := es.createResourceDefinition(def); err != nil {
 			es.Close()
 			return nil, fmt.Errorf("seed resource definition %q: %w", def.Singular, err)
 		}
 	}
 
+	for _, cm := range opts.CustomMethods {
+		if err := state.AddCustomMethod(cm.ResourceSingular, cm.MethodName, cm.Config); err != nil {
+			es.Close()
+			return nil, fmt.Errorf("register custom method %s:%s: %w", cm.ResourceSingular, cm.MethodName, err)
+		}
+	}
+
 	es.SetRecording(true)
 	return es, nil
+}
+
+// AddCustomMethod registers a custom method on the underlying aepbase state.
+func (es *EvalServer) AddCustomMethod(resourceSingular, methodName string, cfg aepbase.CustomMethodConfig) error {
+	return es.state.AddCustomMethod(resourceSingular, methodName, cfg)
 }
 
 // SetRecording toggles whether incoming HTTP requests are added to the trace.
@@ -136,6 +169,22 @@ func (es *EvalServer) DirectGet(path string) (int, []byte, error) {
 func (es *EvalServer) DirectPost(path string, payload []byte) (int, []byte, error) {
 	req := httptest.NewRequest(http.MethodPost, es.URL+path, bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	es.rawHandler.ServeHTTP(rec, req)
+	res := rec.Result()
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return res.StatusCode, nil, err
+	}
+	return res.StatusCode, body, nil
+}
+
+// DirectPatch sends a PATCH request directly to the underlying aepbase handler
+// without recording the call in the agent's HTTP trace.
+func (es *EvalServer) DirectPatch(path string, payload []byte) (int, []byte, error) {
+	req := httptest.NewRequest(http.MethodPatch, es.URL+path, bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/merge-patch+json")
 	rec := httptest.NewRecorder()
 	es.rawHandler.ServeHTTP(rec, req)
 	res := rec.Result()
