@@ -28,6 +28,47 @@ func TestParseStreamJSONAgyEventFormat(t *testing.T) {
 	}
 }
 
+func TestAgyPhaseClassification(t *testing.T) {
+	sample := `
+{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":18000,"output_tokens":50,"cache_read_tokens":0,"total_tokens":18050}}}
+{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"curl -s http://127.0.0.1:9000/openapi.json"},"output":"{...25kb...}"}}}
+{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":8000,"output_tokens":100,"cache_read_tokens":16000,"total_tokens":8100}}}
+{"event":"step_update","step_update":{"step_index":4,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"curl -s http://127.0.0.1:9000/orgs/acme/workspaces/core-api/tickets"},"output":"{\"results\":[]}"}}}
+{"event":"step_update","step_update":{"step_index":5,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":2000,"output_tokens":120,"cache_read_tokens":22000,"total_tokens":2120}}}
+{"event":"step_update","step_update":{"step_index":6,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"curl -s -X POST http://127.0.0.1:9000/orgs/acme/workspaces/core-api/tickets/1:close"},"output":"{}"}}}
+{"event":"step_update","step_update":{"step_index":7,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":1500,"output_tokens":200,"cache_read_tokens":24000,"total_tokens":1700}}}
+{"event":"result","result":{"status":"SUCCESS","response":"done","num_turns":1,"usage":{"input_tokens":29500,"output_tokens":470,"cache_read_tokens":62000,"total_tokens":29970}}}
+`
+	res := parseStreamJSON("agy", "", []byte(sample))
+	if len(res.Steps) != 7 {
+		t.Fatalf("expected 7 steps (4 llm + 3 tool), got %d", len(res.Steps))
+	}
+	byPhase := map[string]PhaseTokens{}
+	var sumIn, sumCache, sumOut int
+	for _, p := range res.Phases {
+		byPhase[p.Phase] = p
+		sumIn += p.InputTokens
+		sumCache += p.CacheTokens
+		sumOut += p.OutputTokens
+	}
+	if byPhase["init"].InputTokens != 18000 {
+		t.Fatalf("init input = %d, want 18000", byPhase["init"].InputTokens)
+	}
+	if byPhase["discovery"].InputTokens != 8000 || byPhase["discovery"].ToolCalls != 1 {
+		t.Fatalf("discovery = %+v, want input=8000 calls=1", byPhase["discovery"])
+	}
+	if byPhase["execution"].InputTokens != 2000 || byPhase["execution"].ToolCalls != 2 {
+		t.Fatalf("execution = %+v, want input=2000 calls=2", byPhase["execution"])
+	}
+	if byPhase["synthesis"].InputTokens != 1500 || byPhase["synthesis"].OutputTokens != 200 {
+		t.Fatalf("synthesis = %+v, want input=1500 out=200", byPhase["synthesis"])
+	}
+	if sumIn != 29500 || sumCache != 62000 || sumOut != 470 {
+		t.Fatalf("phase totals (%d/%d/%d) do not conserve trial totals (29500/62000/470)", sumIn, sumCache, sumOut)
+	}
+}
+
 func TestParseStreamJSONClaudeAndAgy(t *testing.T) {
 	sample := `
 {"type":"system","subtype":"init","model":"claude-sonnet-4"}

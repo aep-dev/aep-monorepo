@@ -222,6 +222,70 @@ func RenderMarkdown(rep EvalReport) string {
 			fmt.Fprintf(&b, "- Tool-call round-trips (`%s`: %d vs `%s`: %d) directly drive cache-token re-reads as the system prefix is resent each step.\n",
 				minTok.Modality, minTok.MedianToolCalls, maxTok.Modality, maxTok.MedianToolCalls)
 		}
+
+		if phaseTable := renderPhaseBreakdown(rep); phaseTable != "" {
+			b.WriteString("\n### Phase Token Breakdown\n\n")
+			b.WriteString(phaseTable)
+		}
+	}
+	return b.String()
+}
+
+func renderPhaseBreakdown(rep EvalReport) string {
+	byMod := map[scenario.Modality]map[string]harness.PhaseTokens{}
+	hasAny := false
+	for _, tr := range rep.Results {
+		if len(tr.Run.Phases) == 0 {
+			continue
+		}
+		hasAny = true
+		if _, ok := byMod[tr.Modality]; !ok {
+			byMod[tr.Modality] = map[string]harness.PhaseTokens{}
+		}
+		for _, p := range tr.Run.Phases {
+			cur := byMod[tr.Modality][p.Phase]
+			cur.Phase = p.Phase
+			cur.LLMSteps += p.LLMSteps
+			cur.ToolCalls += p.ToolCalls
+			cur.InputTokens += p.InputTokens
+			cur.CacheTokens += p.CacheTokens
+			cur.OutputTokens += p.OutputTokens
+			cur.TotalTokens += p.TotalTokens
+			byMod[tr.Modality][p.Phase] = cur
+		}
+	}
+	if !hasAny {
+		return ""
+	}
+
+	var b strings.Builder
+	b.WriteString("Per-phase token breakdown (`In / Cache / Out`, plus tool calls where applicable; aggregated across trials):\n\n")
+	b.WriteString("| Modality | Init | Discovery | Execution | Synthesis |\n")
+	b.WriteString("| :--- | :---: | :---: | :---: | :---: |\n")
+
+	fmtPhase := func(pt harness.PhaseTokens, showCalls bool) string {
+		if pt.LLMSteps == 0 && pt.ToolCalls == 0 {
+			return "—"
+		}
+		base := fmt.Sprintf("%s / %s / %s", formatInt(pt.InputTokens), formatInt(pt.CacheTokens), formatInt(pt.OutputTokens))
+		if showCalls {
+			return fmt.Sprintf("%s (%d calls)", base, pt.ToolCalls)
+		}
+		return base
+	}
+
+	for _, s := range rep.Summaries {
+		pm := byMod[s.Modality]
+		if len(pm) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s |\n",
+			s.Modality,
+			fmtPhase(pm["init"], false),
+			fmtPhase(pm["discovery"], true),
+			fmtPhase(pm["execution"], true),
+			fmtPhase(pm["synthesis"], false),
+		)
 	}
 	return b.String()
 }

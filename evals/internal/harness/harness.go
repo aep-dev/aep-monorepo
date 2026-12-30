@@ -48,6 +48,28 @@ func (u *TokenUsage) Normalize() {
 	}
 }
 
+// StepTrace records per-step telemetry (tool call or LLM response) emitted by a harness.
+type StepTrace struct {
+	Index       int        `json:"index"`
+	Type        string     `json:"type"`            // "tool" or "llm"
+	Phase       string     `json:"phase,omitempty"` // "init", "discovery", "execution", "synthesis"
+	ToolName    string     `json:"tool_name,omitempty"`
+	Summary     string     `json:"summary,omitempty"`
+	OutputBytes int        `json:"output_bytes,omitempty"`
+	Usage       TokenUsage `json:"usage,omitempty"`
+}
+
+// PhaseTokens aggregates token usage and step counts for one lifecycle phase.
+type PhaseTokens struct {
+	Phase        string `json:"phase"`
+	LLMSteps     int    `json:"llm_steps"`
+	ToolCalls    int    `json:"tool_calls"`
+	InputTokens  int    `json:"input_tokens"`
+	CacheTokens  int    `json:"cache_tokens"`
+	OutputTokens int    `json:"output_tokens"`
+	TotalTokens  int    `json:"total_tokens"`
+}
+
 // RunResult holds the parsed output and telemetry of a single harness invocation.
 type RunResult struct {
 	Harness     string        `json:"harness"`
@@ -59,6 +81,8 @@ type RunResult struct {
 	Duration    time.Duration `json:"duration_ns"`
 	ExitCode    int           `json:"exit_code"`
 	RawStderr   string        `json:"raw_stderr,omitempty"`
+	Steps       []StepTrace   `json:"steps,omitempty"`
+	Phases      []PhaseTokens `json:"phases,omitempty"`
 }
 
 // Harness executes an agent prompt using a locally authenticated coding-agent CLI.
@@ -174,4 +198,135 @@ func mergePATH(baseEnv []string, extraDirs []string) []string {
 		out = append(out, "PATH="+prefix)
 	}
 	return out
+}
+
+// ClassifyPhases assigns each step to a lifecycle phase ("init", "discovery",
+// "execution", "synthesis") and returns aggregated per-phase token totals.
+//
+// Attribution rules:
+//   - The first LLM step (before any tool call) is "init".
+//   - A tool step that fetches /openapi.json or /aep.yaml, runs --help, or reads
+//     a schema file (view_file / read_file) without executing data API mutations
+//     is "discovery"; all other tool steps are "execution".
+//   - Each subsequent LLM step is attributed to the phase of the tool batch
+//     immediately preceding it (since that LLM call pays the input/cache tokens
+//     to digest those tool outputs), except the final LLM step after execution
+//     tools, which is attributed to "synthesis".
+func ClassifyPhases(steps []StepTrace) []PhaseTokens {
+	if len(steps) == 0 {
+		return nil
+	}
+
+	// First pass: tag tool steps and locate the last LLM step.
+	lastLLMIdx := -1
+	for i := range steps {
+		switch steps[i].Type {
+		case "tool":
+			if isDiscoveryToolStep(steps[i].ToolName, steps[i].Summary) {
+				steps[i].Phase = "discovery"
+			} else {
+				steps[i].Phase = "execution"
+			}
+		case "llm":
+			lastLLMIdx = i
+		}
+	}
+
+	// Second pass: attribute each LLM step based on preceding tool batch.
+	seenLLM := false
+	batchHasTool := false
+	batchHasExecution := false
+	for i := range steps {
+		if steps[i].Type == "tool" {
+			batchHasTool = true
+			if steps[i].Phase == "execution" {
+				batchHasExecution = true
+			}
+			continue
+		}
+		if steps[i].Type != "llm" {
+			continue
+		}
+		switch {
+		case !seenLLM && !batchHasTool:
+			steps[i].Phase = "init"
+		case batchHasTool && !batchHasExecution:
+			steps[i].Phase = "discovery"
+		case i == lastLLMIdx && batchHasExecution:
+			steps[i].Phase = "synthesis"
+		default:
+			steps[i].Phase = "execution"
+		}
+		seenLLM = true
+		batchHasTool = false
+		batchHasExecution = false
+	}
+
+	order := []string{"init", "discovery", "execution", "synthesis"}
+	byPhase := map[string]*PhaseTokens{}
+	for _, p := range order {
+		byPhase[p] = &PhaseTokens{Phase: p}
+	}
+
+	for _, s := range steps {
+		pt := byPhase[s.Phase]
+		if pt == nil {
+			continue
+		}
+		switch s.Type {
+		case "tool":
+			pt.ToolCalls++
+		case "llm":
+			pt.LLMSteps++
+			pt.InputTokens += s.Usage.InputTokens
+			pt.CacheTokens += s.Usage.CacheReadTokens + s.Usage.CacheWriteTokens
+			pt.OutputTokens += s.Usage.OutputTokens
+			pt.TotalTokens += s.Usage.TotalTokens
+		}
+	}
+
+	out := make([]PhaseTokens, 0, len(order))
+	for _, p := range order {
+		pt := byPhase[p]
+		if pt.LLMSteps > 0 || pt.ToolCalls > 0 {
+			out = append(out, *pt)
+		}
+	}
+	return out
+}
+
+func isDiscoveryToolStep(toolName, summary string) bool {
+	tn := strings.ToLower(toolName)
+	if tn == "view_file" || tn == "read_file" || tn == "list_dir" {
+		return true
+	}
+	if tn == "call_mcp_tool" {
+		return false
+	}
+	cmd := strings.ToLower(summary)
+	if cmd == "" {
+		return false
+	}
+	hasDataOps := strings.Contains(cmd, "post") ||
+		strings.Contains(cmd, "patch") ||
+		strings.Contains(cmd, "delete") ||
+		strings.Contains(cmd, "/books") ||
+		strings.Contains(cmd, "/publishers") ||
+		strings.Contains(cmd, "/labels") ||
+		strings.Contains(cmd, "/issues") ||
+		strings.Contains(cmd, "/tags") ||
+		strings.Contains(cmd, "/tickets") ||
+		strings.Contains(cmd, " list") ||
+		strings.Contains(cmd, " get ") ||
+		strings.Contains(cmd, " create ") ||
+		strings.Contains(cmd, " update ") ||
+		strings.Contains(cmd, " delete ")
+
+	if strings.Contains(cmd, "--help") || strings.HasSuffix(strings.TrimSpace(cmd), " -h") {
+		return !hasDataOps
+	}
+	if strings.Contains(cmd, "/openapi.json") || strings.Contains(cmd, "/aep.yaml") || strings.Contains(cmd, "/aep.json") {
+		return !hasDataOps
+	}
+	return false
 }

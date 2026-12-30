@@ -84,8 +84,8 @@ func TestRunnerEndToEndWithMockHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run failed: %v", err)
 	}
-	if len(rep.Summaries) != 3 {
-		t.Fatalf("expected 3 modality summaries, got %d", len(rep.Summaries))
+	if len(rep.Summaries) != 4 {
+		t.Fatalf("expected 4 modality summaries, got %d", len(rep.Summaries))
 	}
 	for _, s := range rep.Summaries {
 		if s.Passed != 1 || s.MeanAccuracy != 100 {

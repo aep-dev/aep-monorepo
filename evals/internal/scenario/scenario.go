@@ -16,14 +16,15 @@ import (
 type Modality string
 
 const (
-	ModalityREST Modality = "rest"
-	ModalityCLI  Modality = "aepcli"
-	ModalityMCP  Modality = "aep-mcp"
+	ModalityREST       Modality = "rest"
+	ModalityAEPCompact Modality = "aep-compact"
+	ModalityCLI        Modality = "aepcli"
+	ModalityMCP        Modality = "aep-mcp"
 )
 
 // AllModalities returns the canonical ordered list of supported modalities.
 func AllModalities() []Modality {
-	return []Modality{ModalityREST, ModalityCLI, ModalityMCP}
+	return []Modality{ModalityREST, ModalityAEPCompact, ModalityCLI, ModalityMCP}
 }
 
 // CheckResult records the outcome of a single deterministic grading check.
@@ -76,6 +77,11 @@ func modalityInstruction(modality Modality, apiURL, openAPIURL, cliBin string) s
 		return fmt.Sprintf(
 			"Use the REST HTTP API directly (e.g., via curl). The API base URL is %s and its OpenAPI specification is at %s. Do NOT use aepcli or any MCP tools.",
 			apiURL, openAPIURL,
+		)
+	case ModalityAEPCompact:
+		return fmt.Sprintf(
+			"Use the REST HTTP API directly (e.g., via curl). The API base URL is %s and its compact AEP manifest is at %s/aep.yaml. Do NOT fetch /openapi.json, and do NOT use aepcli or any MCP tools.",
+			apiURL, apiURL,
 		)
 	case ModalityCLI:
 		return fmt.Sprintf(
@@ -440,7 +446,7 @@ func gradeBookstoreTriage(srv *server.EvalServer, agentOutput string) Grade {
 	var pubLists, bookLists, bookDeletes, bookUpdates, pubCreates, bookCreates int
 	var httpCalls, httpErrors int
 	for _, entry := range trace {
-		if entry.Path == "/openapi.json" {
+		if entry.Path == "/openapi.json" || entry.Path == "/aep.yaml" {
 			continue
 		}
 		httpCalls++
@@ -615,8 +621,8 @@ func gradeBookLifecycle(srv *server.EvalServer, agentOutput, booksCollectionPath
 	var creates, lists, updates, deletes int
 	var httpCalls, httpErrors int
 	for _, entry := range trace {
-		// Ignore OpenAPI spec fetches when counting API calls.
-		if entry.Path == "/openapi.json" {
+		// Ignore OpenAPI spec / compact manifest fetches when counting API calls.
+		if entry.Path == "/openapi.json" || entry.Path == "/aep.yaml" {
 			continue
 		}
 		httpCalls++

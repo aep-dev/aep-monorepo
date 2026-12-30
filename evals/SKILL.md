@@ -38,7 +38,7 @@ just eval \
 
 Optional flags:
 - `--model <model>`: Pin a specific model supported by the chosen harness.
-- `--modalities rest,aepcli,aep-mcp`: Run a subset of modalities (defaults to all three).
+- `--modalities rest,aep-compact,aepcli,aep-mcp`: Run a subset of modalities (defaults to all four).
 - `--measure-baseline=true` (default): Runs a bare no-tool probe (`"Reply with just the word OK."`) to measure the fixed harness system-prompt token baseline and automatically emits a **Token Usage Analysis** table in the generated Markdown report. Pass `--measure-baseline=false` to skip.
 - `--timeout 3m`: Per-trial timeout.
 

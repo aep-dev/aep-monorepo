@@ -21,7 +21,7 @@ func main() {
 		harnessName   = flag.String("harness", "agy", "Agent harness CLI to invoke (agy, claude, codex, pi)")
 		modelName     = flag.String("model", "", "Optional model identifier passed to the harness")
 		scenarioName  = flag.String("scenario", "book-crud", "Eval scenario name (use --list-scenarios to see all)")
-		modalitiesRaw = flag.String("modalities", "rest,aepcli,aep-mcp", "Comma-separated modalities to evaluate")
+		modalitiesRaw = flag.String("modalities", "rest,aep-compact,aepcli,aep-mcp", "Comma-separated modalities to evaluate")
 		trials        = flag.Int("trials", 1, "Number of trials to run per modality")
 		timeout       = flag.Duration("timeout", 3*time.Minute, "Timeout per trial")
 		aepcliBin     = flag.String("aepcli", "", "Path to compiled aepcli binary (defaults to bazel-bin or PATH)")
@@ -125,12 +125,12 @@ func parseModalities(raw string) ([]scenario.Modality, error) {
 	for _, part := range strings.Split(raw, ",") {
 		p := scenario.Modality(strings.TrimSpace(part))
 		switch p {
-		case scenario.ModalityREST, scenario.ModalityCLI, scenario.ModalityMCP:
+		case scenario.ModalityREST, scenario.ModalityAEPCompact, scenario.ModalityCLI, scenario.ModalityMCP:
 			out = append(out, p)
 		case "":
 			continue
 		default:
-			return nil, fmt.Errorf("unknown modality %q (supported: rest, aepcli, aep-mcp)", p)
+			return nil, fmt.Errorf("unknown modality %q (supported: rest, aep-compact, aepcli, aep-mcp)", p)
 		}
 	}
 	if len(out) == 0 {
