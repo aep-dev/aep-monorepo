@@ -3,7 +3,7 @@
 Benchmark results comparing **token usage**, **accuracy**, **HTTP calls**, **per-phase costs**, and **latency** across four AEP agent interaction modalities:
 
 - **`rest`** — Direct HTTP requests (`curl`) using `/openapi.json`
-- **`aep-compact`** — Direct HTTP requests (`curl`) using an auto-generated compact AEP resource manifest (`/aep.yaml`, ~32–40× smaller than OpenAPI 3.1)
+- **`aep-compact`** — Direct HTTP requests (`curl`) using a semantically lossless, auto-generated compact AEP resource manifest (`/aep.yaml`, ~16–20× smaller than OpenAPI 3.1)
 - **`aepcli`** — Dynamically generated CLI (`//aepcli/cmd/aepcli:aepcli`) pointed at `/openapi.json`
 - **`aep-mcp`** — MCP stdio server (`aep-mcp-server/src/bin.js`) pointed at `/openapi.json`
 
@@ -18,8 +18,8 @@ Benchmark results comparing **token usage**, **accuracy**, **HTTP calls**, **per
 | **Harness** | `agy` (Antigravity CLI) |
 | **Harness Version** | `1.6.6` |
 | **Trials per Modality** | `1` |
-| **Fixed Harness Baseline** | `17,883` – `17,889` input tokens |
-| **System Under Test** | Ephemeral in-memory `aepbase` (`//aepbase`) + dynamic `/aep.yaml` (`evals/internal/aepmanifest`) |
+| **Fixed Harness Baseline** | `17,882` – `17,890` input tokens |
+| **System Under Test** | Ephemeral in-memory `aepbase` (`//aepbase`) + dynamic lossless `/aep.yaml` (`evals/internal/aepmanifest`) |
 
 ---
 
@@ -32,10 +32,10 @@ Artifacts: [book-crud-agy.md](results/book-crud-agy.md) | [book-crud-agy.json](r
 
 | Modality | Pass Rate | Accuracy | Total Tokens (In / Cache / Out) | Delta vs. Baseline | Tool Calls | HTTP Calls (Errors) | Latency |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `rest` | 1/1 | 100.0% | 32,190 (30,152 / 76,952 / 2,038) | +12,269 | 4 | 6 (0) | 27.4s |
-| `aep-compact` | 1/1 | 100.0% | **26,416** (24,389 / **33,462** / 2,027) | **+6,506** | **2** | 6 (0) | **21.9s** |
-| `aepcli` | 1/1 | 100.0% | 28,800 (26,970 / 50,318 / 1,830) | +9,087 | 3 | 6 (0) | 24.6s |
-| `aep-mcp` | 1/1 | 100.0% | 37,176 (35,711 / 123,666 / 1,465) | +17,828 | 10 | 6 (0) | 42.3s |
+| `rest` | 1/1 | 100.0% | 32,932 (30,442 / 76,836 / 2,490) | +12,552 | 4 | 6 (0) | 35.6s |
+| `aep-compact` | 1/1 | 100.0% | **26,535** (**24,766** / **33,468** / 1,769) | **+6,876** | **2** | 6 (0) | **21.9s** |
+| `aepcli` | 1/1 | 100.0% | 32,603 (31,133 / 84,422 / **1,470**) | +13,243 | 5 | 6 (0) | 25.5s |
+| `aep-mcp` | 1/1 | 100.0% | 38,085 (36,275 / 125,522 / 1,810) | +18,385 | 11 | 6 (0) | 39.6s |
 
 ### 2. `bookstore-nested` (Parent → Child Hierarchy)
 
@@ -44,10 +44,10 @@ Artifacts: [bookstore-nested-agy.md](results/bookstore-nested-agy.md) | [booksto
 
 | Modality | Pass Rate | Accuracy | Total Tokens (In / Cache / Out) | Delta vs. Baseline | Tool Calls | HTTP Calls (Errors) | Latency |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `rest` | 1/1 | 100.0% | 33,991 (31,313 / 77,919 / 2,678) | +13,424 | 4 | 7 (0) | 31.1s |
-| `aep-compact` | 1/1 | 100.0% | **26,376** (24,421 / **33,456** / 1,955) | **+6,532** | **2** | 7 (0) | **22.2s** |
-| `aepcli` | 1/1 | 100.0% | 27,601 (25,874 / 51,823 / 1,727) | +7,985 | 3 | 7 (0) | 22.6s |
-| `aep-mcp` | 1/1 | 100.0% | 40,821 (38,946 / 145,417 / 1,875) | +21,057 | 12 | 7 (0) | 36.8s |
+| `rest` | 1/1 | 100.0% | 29,821 (27,936 / 56,606 / **1,885**) | +10,050 | 3 | 7 (0) | 26.4s |
+| `aep-compact` | 1/1 | 100.0% | **27,321** (25,411 / **33,438** / 1,910) | +7,525 | **2** | 7 (0) | **19.7s** |
+| `aepcli` | 1/1 | 100.0% | 27,500 (**25,367** / 53,113 / 2,133) | **+7,481** | 3 | 7 (0) | 25.9s |
+| `aep-mcp` | 1/1 | 100.0% | 39,084 (37,001 / 148,858 / 2,083) | +19,115 | 12 | 7 (0) | 41.7s |
 
 ### 3. `bookstore-triage` (Branching, Data-Dependent Lifecycle)
 
@@ -56,26 +56,26 @@ Artifacts: [bookstore-triage-agy.md](results/bookstore-triage-agy.md) | [booksto
 
 | Modality | Pass Rate | Accuracy | Total Tokens (In / Cache / Out) | Delta vs. Baseline | Tool Calls | HTTP Calls (Errors) | Latency |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `rest` | 1/1 | 100.0% | 43,332 (37,649 / 162,519 / 5,683) | +19,762 | 10 | 12 (0) | 57.9s |
-| `aep-compact` | 1/1 | 100.0% | 39,697 (**33,943** / 123,472 / 5,754) | **+16,056** | 9 | 12 (0) | 53.8s |
-| `aepcli` | 1/1 | 100.0% | **39,275** (35,103 / **116,917** / 4,172) | +17,216 | 9 | 12 (0) | **49.9s** |
-| `aep-mcp` | 1/1 | 100.0% | 47,966 (42,640 / 187,865 / 5,326) | +24,753 | 24 | 12 (0) | 60.2s |
+| `rest` | 1/1 | 100.0% | 48,307 (43,298 / 203,339 / 5,009) | +25,416 | 14 | 13 (0) | 59.0s |
+| `aep-compact` | 1/1 | 100.0% | **35,442** (**31,198** / **97,933** / **4,244**) | **+13,316** | **5** | 12 (0) | **39.8s** |
+| `aepcli` | 1/1 | 100.0% | 38,762 (34,257 / 119,590 / 4,505) | +16,375 | 9 | 12 (0) | 52.4s |
+| `aep-mcp` | 1/1 | 100.0% | 47,958 (42,518 / 188,482 / 5,440) | +24,636 | 24 | 12 (0) | 83.7s |
 
 ---
 
 ## Token Usage Breakdown & Analysis
 
-A bare no-tool probe (`agy -p "Reply with just the word OK." --disable-slash-commands`) consumed **17,883–17,889 input tokens** on Turn 1 before any task work started (system prompt + built-in tool declarations). That fixed prefix is paid once as uncached input and re-read from cache on every subsequent LLM step.
+A bare no-tool probe (`agy -p "Reply with just the word OK." --disable-slash-commands`) consumed **17,882–17,890 input tokens** on Turn 1 before any task work started (system prompt + built-in tool declarations). That fixed prefix is paid once as uncached input and re-read from cache on every subsequent LLM step.
 
-| Cost Component | `rest` | `aep-compact` | `aepcli` | `aep-mcp` |
+| Cost Component | `rest` | `aep-compact` (Lossless) | `aepcli` | `aep-mcp` |
 | :--- | :---: | :---: | :---: | :---: |
 | **Fixed `agy` system prompt + built-in tools** | ~17,886 tok | ~17,886 tok | ~17,886 tok | ~17,886 tok |
-| **Modality schema / discovery surface (measured)** | `/openapi.json`: **40.9 KB (~10.2k tok)** flat / **62.0 KB (~15.5k tok)** nested | `/aep.yaml`: **1.26 KB (~315 tok)** flat (**32.5× smaller**) / **~1.5 KB (~375 tok)** nested | `--help`: 151 B (~37 tok) root, 393 B (~98 tok) per resource | `tools/list`: **10 tools** / 6.5 KB flat; **15 tools** / 8.7 KB nested *(lazy-loaded per tool in `agy`)* |
-| **Tool calls (`crud` / `nested` / `triage`)** | 4 / 4 / 10 | **2 / 2 / 9** | 3 / 3 / 9 | 10 / 12 / 24 |
-| **Uncached Input (`crud` / `nested` / `triage`)** | 30.2k / 31.3k / 37.6k | **24.4k / 24.4k / 33.9k** | 27.0k / 25.9k / 35.1k | 35.7k / 38.9k / 42.6k |
-| **Delta vs. Baseline (`crud` / `nested` / `triage`)** | +12.3k / +13.4k / +19.8k | **+6.5k / +6.5k / +16.1k** | +9.1k / +8.0k / +17.2k | +17.8k / +21.1k / +24.8k |
-| **Cache Read (`crud` / `nested` / `triage`)** | 77.0k / 77.9k / 162.5k | **33.5k / 33.5k / 123.5k** | 50.3k / 51.8k / 116.9k | 123.7k / 145.4k / 187.9k |
-| **Output (`crud` / `nested` / `triage`)** | 2.0k / 2.7k / 5.7k | 2.0k / 2.0k / 5.8k | 1.8k / 1.7k / 4.2k | **1.5k / 1.9k / 5.3k** |
+| **Modality schema / discovery surface (measured)** | `/openapi.json`: **40.9 KB (~10.2k tok)** flat / **62.0 KB (~15.5k tok)** nested | `/aep.yaml`: **2.45 KB (~613 tok)** flat (**16.7× smaller**, lossless) | `--help`: 151 B (~37 tok) root, 393 B (~98 tok) per resource | `tools/list`: **10 tools** / 6.5 KB flat; **15 tools** / 8.7 KB nested *(lazy-loaded per tool in `agy`)* |
+| **Tool calls (`crud` / `nested` / `triage`)** | 4 / 3 / 14 | **2 / 2 / 5** | 5 / 3 / 9 | 11 / 12 / 24 |
+| **Uncached Input (`crud` / `nested` / `triage`)** | 30.4k / 27.9k / 43.3k | **24.8k / 25.4k / 31.2k** | 31.1k / 25.4k / 34.3k | 36.3k / 37.0k / 42.5k |
+| **Delta vs. Baseline (`crud` / `nested` / `triage`)** | +12.6k / +10.1k / +25.4k | **+6.9k / +7.5k / +13.3k** | +13.2k / +7.5k / +16.4k | +18.4k / +19.1k / +24.6k |
+| **Cache Read (`crud` / `nested` / `triage`)** | 76.8k / 56.6k / 203.3k | **33.5k / 33.4k / 97.9k** | 84.4k / 53.1k / 119.6k | 125.5k / 148.9k / 188.5k |
+| **Output (`crud` / `nested` / `triage`)** | 2.5k / 1.9k / 5.0k | 1.8k / 1.9k / **4.2k** | **1.5k** / 2.1k / 4.5k | 1.8k / 2.1k / 5.4k |
 
 ---
 
@@ -87,42 +87,38 @@ Automatic per-step telemetry from `agy --output-format stream-json` attributes e
 
 | Modality | Init | Discovery | Execution | Synthesis |
 | :--- | :---: | :---: | :---: | :---: |
-| `rest` | 18,156 / 0 / 168 | 2,713 / 18,157 / 359 (1 call) | 5,983 / 38,083 / 958 (3 calls) | 3,300 / 20,712 / 553 |
-| `aep-compact` | 18,182 / 0 / 421 | 3,345 / 15,707 / 978 (1 call) | 0 / 0 / 0 *(1 batched call)* | 2,862 / 17,755 / 628 |
-| `aepcli` | 18,214 / 0 / 525 | 3,229 / 15,696 / 119 (1 call) | 2,487 / 16,878 / 656 (2 calls) | 3,040 / 17,744 / 530 |
-| `aep-mcp` | 18,223 / 0 / 515 | 3,631 / 15,800 / 247 (4 calls) | 11,645 / 89,342 / 460 (6 calls) | 2,212 / 18,524 / 243 |
+| `rest` | 18,161 / 0 / 231 | 5,274 / 37,055 / 683 (2 calls) | 3,144 / 19,342 / 933 (2 calls) | 3,863 / 20,439 / 643 |
+| `aep-compact` | 18,185 / 0 / 212 | **3,484 / 15,710 / 1,074 (1 call)** | 0 / 0 / 0 *(1 batched call)* | 3,097 / 17,758 / 483 |
+| `aepcli` | 18,223 / 0 / 233 | 5,109 / 32,196 / 298 (2 calls) | 4,901 / 34,473 / 627 (3 calls) | 2,900 / 17,753 / 312 |
+| `aep-mcp` | 18,218 / 0 / 744 | 3,930 / 15,795 / 264 (5 calls) | 11,908 / 90,831 / 528 (6 calls) | 2,219 / 18,896 / 274 |
 
 ### `bookstore-nested`
 
 | Modality | Init | Discovery | Execution | Synthesis |
 | :--- | :---: | :---: | :---: | :---: |
-| `rest` | 18,214 / 0 / 183 | 2,746 / 18,215 / 382 (1 call) | 6,583 / 38,301 / 1,354 (3 calls) | 3,770 / 21,403 / 759 |
-| `aep-compact` | 18,227 / 0 / 240 | 3,312 / 15,704 / 905 (1 call) | 0 / 0 / 0 *(1 batched call)* | 2,882 / 17,752 / 810 |
-| `aepcli` | 18,273 / 0 / 335 | 5,451 / 32,865 / 846 (2 calls) | 0 / 0 / 0 *(1 batched call)* | 2,150 / 18,958 / 546 |
-| `aep-mcp` | 18,292 / 0 / 478 | 3,944 / 15,821 / 296 (5 calls) | 14,475 / 110,253 / 798 (7 calls) | 2,235 / 19,343 / 303 |
+| `rest` | 18,215 / 0 / 152 | 6,000 / 36,484 / 1,267 (2 calls) | 0 / 0 / 0 *(1 batched call)* | 3,721 / 20,122 / 466 |
+| `aep-compact` | 18,218 / 0 / 213 | **3,709 / 15,695 / 1,117 (1 call)** | 0 / 0 / 0 *(1 batched call)* | 3,484 / 17,743 / 580 |
+| `aepcli` | 18,264 / 0 / 549 | 4,766 / 33,955 / 1,031 (2 calls) | 0 / 0 / 0 *(1 batched call)* | 2,337 / 19,158 / 553 |
+| `aep-mcp` | 18,284 / 0 / 658 | 2,076 / 17,861 / 341 (5 calls) | 14,406 / 111,475 / 760 (7 calls) | 2,235 / 19,522 / 324 |
 
 ### `bookstore-triage`
 
 | Modality | Init | Discovery | Execution | Synthesis |
 | :--- | :---: | :---: | :---: | :---: |
-| `rest` | 18,339 / 0 / 632 | 2,254 / 21,825 / 395 (2 calls) | 14,344 / 112,547 / 4,246 (8 calls) | 2,712 / 28,147 / 410 |
-| `aep-compact` | 18,358 / 0 / 416 | 0 / 0 / 0 *(1 call, pipelined)* | 12,849 / 98,823 / 4,825 (8 calls) | 2,736 / 24,649 / 513 |
-| `aepcli` | 18,399 / 0 / 380 | 0 / 0 / 0 *(1 call, pipelined)* | 14,071 / 93,788 / 3,408 (8 calls) | 2,633 / 23,129 / 384 |
-| `aep-mcp` | 18,425 / 0 / 898 | 0 / 0 / 0 *(6 calls, pipelined)* | 21,514 / 163,743 / 4,083 (18 calls) | 2,701 / 24,122 / 345 |
+| `rest` | 18,335 / 0 / 313 | 3,965 / 18,560 / 330 (2 calls) | 18,391 / 157,933 / 3,835 (12 calls) | 2,607 / 26,846 / 531 |
+| `aep-compact` | 18,362 / 0 / 530 | **2,134 / 17,754 / 323 (1 call)** | **8,532 / 56,953 / 2,235 (4 calls)** | 2,170 / 23,226 / 1,156 |
+| `aepcli` | 18,398 / 0 / 652 | 2,069 / 17,747 / 361 (2 calls) | 11,170 / 78,403 / 3,083 (7 calls) | 2,620 / 23,440 / 409 |
+| `aep-mcp` | 18,423 / 0 / 813 | 0 / 0 / 0 *(6 calls, pipelined)* | 21,359 / 164,259 / 4,242 (18 calls) | 2,736 / 24,223 / 385 |
 
 ---
 
 ### Key Takeaways
 
-1. **`aep-compact` beat OpenAPI `rest` across ALL THREE scenarios on every metric**:
-   - **`book-crud`**: **-47% uncached task delta** (`+6,506` vs. `+12,269`), **-57% cache tokens** (`33.5k` vs. `77.0k`), **2× fewer tool calls** (2 vs. 4), and faster latency (`21.9s` vs. `27.4s`).
-   - **`bookstore-nested`**: **-51% uncached task delta** (`+6,532` vs. `+13,424`), **-57% cache tokens** (`33.5k` vs. `77.9k`), **2× fewer tool calls** (2 vs. 4), and **29% faster** (`22.2s` vs. `31.1s`).
-   - **`bookstore-triage`**: **-19% uncached task delta** (`+16,056` vs. `+19,762` — lowest of all four modalities), **-24% cache tokens** (`123.5k` vs. `162.5k`), and faster latency (`53.8s` vs. `57.9s`).
-2. **Why `/aep.yaml` is so much faster and cheaper than `/openapi.json`**:
-   - OpenAPI 3.1 on `aepbase` is **40.9 KB** (flat) to **62.0 KB** (nested) because it repeats full path templates, HTTP verbs, query parameters (`max_page_size`, `page_token`, `id`), request-body wrappers, and response envelopes per resource.
-   - Auto-generating `/aep.yaml` directly from `aep-lib-go`'s `api.API` IR shrinks that to **1,261 bytes (32.5× smaller)** with a 7-line AEP grammar header.
-   - Because the entire API fits in ~315 tokens, the agent reads it cleanly in **1 single `curl /aep.yaml` call** with zero `python3`/`jq` slicing turns — and then immediately batches the full CRUD lifecycle into **1 execution call** (2 tool calls total on `book-crud` and `bookstore-nested`!).
+1. **Semantically lossless `aep-compact` swept ALL THREE scenarios — lowest total tokens, lowest cache tokens, fewest tool calls, and fastest latency across `book-crud`, `bookstore-nested`, and `bookstore-triage`**:
+   - **`book-crud`**: **-45% uncached delta** vs. `rest` (`+6,876` vs. `+12,552`), **-56% cache tokens** (`33.5k` vs. `76.8k`), **2× fewer tool calls** (2 vs. 4), **38% faster** (`21.9s` vs. `35.6s`).
+   - **`bookstore-nested`**: **-25% uncached delta** vs. `rest` (`+7,525` vs. `+10,050`), **-41% cache tokens** (`33.4k` vs. `56.6k`), **25% faster** (`19.7s` vs. `26.4s`).
+   - **`bookstore-triage`**: **-48% uncached delta** vs. `rest` (`+13,316` vs. `+25,416`), **-52% cache tokens** (`97.9k` vs. `203.3k`), **2.8× fewer tool calls** (5 vs. 14), **33% faster** (`39.8s` vs. `59.0s`), and beat `aepcli` by **-19% uncached delta** and **-18% cache**.
+2. **Semantically lossless compression still cuts OpenAPI by 16.7×**:
+   - Even after preserving **100% of domain semantics** (recursive nested objects/arrays, `$ref`/`allOf`/`oneOf`/`anyOf`, enums, formats, defaults, validation constraints, field descriptions, `x-aep-field` behaviors/refs, method modifiers `filter`/`order_by`/`skip`/`force`/`if_match`/`lro`/`user_id`/`request_id`, custom method request/response schemas, and `securitySchemes` auth), `aepbase` flat `/aep.yaml` is **2,452 bytes** vs. **40,930 bytes** for `/openapi.json`.
+   - Across all three scenarios, `aep-compact` completed discovery in **1 single call** (vs. 2 discovery calls for `rest`), cutting discovery uncached input by **34–46%** and discovery cache reads by **57–58%** on linear scenarios.
 3. **100% accuracy across all 12 trials (0 HTTP errors)**: Every modality passed all deterministic state, trace, and output checks cleanly.
-4. **Comparison vs. `aepcli` and `aep-mcp`**:
-   - `aep-compact` beat `aepcli` on `book-crud` (`+6.5k` vs. `+9.1k`), `bookstore-nested` (`+6.5k` vs. `+8.0k`), and uncached input on `bookstore-triage` (`+16.1k` vs. `+17.2k`), while keeping raw REST's zero-binary deployment model.
-   - `aep-mcp` still paid the highest per-step overhead in `agy` due to 10–24 sequential MCP tool calls, though it maintained the lowest output tokens on `book-crud` (`1,465`).

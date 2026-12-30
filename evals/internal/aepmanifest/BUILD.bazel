@@ -7,6 +7,7 @@ go_library(
     visibility = ["//evals:__subpackages__"],
     deps = [
         "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/constants",
         "//aep-lib-go/pkg/openapi",
     ],
 )

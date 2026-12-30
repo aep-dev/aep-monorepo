@@ -1,71 +1,71 @@
 {
-  "timestamp": "2026-12-30T13:20:59.135502Z",
+  "timestamp": "2026-12-30T17:46:32.087969Z",
   "harness": "agy",
   "harness_version": "1.6.6",
   "model": "default",
   "scenario": "bookstore-nested",
   "trials_per_modality": 1,
-  "baseline_input_tokens": 17889,
+  "baseline_input_tokens": 17886,
   "summaries": [
     {
       "modality": "rest",
       "trials": 1,
       "passed": 1,
       "mean_accuracy": 100,
-      "median_total_tokens": 33991,
-      "median_input_tokens": 31313,
-      "median_cache_tokens": 77919,
-      "median_output_tokens": 2678,
+      "median_total_tokens": 29821,
+      "median_input_tokens": 27936,
+      "median_cache_tokens": 56606,
+      "median_output_tokens": 1885,
       "median_turns": 1,
-      "median_tool_calls": 4,
+      "median_tool_calls": 3,
       "median_http_calls": 7,
       "median_http_errors": 0,
-      "median_duration_ms": 31131
+      "median_duration_ms": 26439
     },
     {
       "modality": "aep-compact",
       "trials": 1,
       "passed": 1,
       "mean_accuracy": 100,
-      "median_total_tokens": 26376,
-      "median_input_tokens": 24421,
-      "median_cache_tokens": 33456,
-      "median_output_tokens": 1955,
+      "median_total_tokens": 27321,
+      "median_input_tokens": 25411,
+      "median_cache_tokens": 33438,
+      "median_output_tokens": 1910,
       "median_turns": 1,
       "median_tool_calls": 2,
       "median_http_calls": 7,
       "median_http_errors": 0,
-      "median_duration_ms": 22164
+      "median_duration_ms": 19698
     },
     {
       "modality": "aepcli",
       "trials": 1,
       "passed": 1,
       "mean_accuracy": 100,
-      "median_total_tokens": 27601,
-      "median_input_tokens": 25874,
-      "median_cache_tokens": 51823,
-      "median_output_tokens": 1727,
+      "median_total_tokens": 27500,
+      "median_input_tokens": 25367,
+      "median_cache_tokens": 53113,
+      "median_output_tokens": 2133,
       "median_turns": 1,
       "median_tool_calls": 3,
       "median_http_calls": 7,
       "median_http_errors": 0,
-      "median_duration_ms": 22588
+      "median_duration_ms": 25891
     },
     {
       "modality": "aep-mcp",
       "trials": 1,
       "passed": 1,
       "mean_accuracy": 100,
-      "median_total_tokens": 40821,
-      "median_input_tokens": 38946,
-      "median_cache_tokens": 145417,
-      "median_output_tokens": 1875,
+      "median_total_tokens": 39084,
+      "median_input_tokens": 37001,
+      "median_cache_tokens": 148858,
+      "median_output_tokens": 2083,
       "median_turns": 1,
       "median_tool_calls": 12,
       "median_http_calls": 7,
       "median_http_errors": 0,
-      "median_duration_ms": 36837
+      "median_duration_ms": 41708
     }
   ],
   "results": [
@@ -75,16 +75,16 @@
       "run": {
         "harness": "agy",
         "model": "",
-        "final_output": "Completed the full REST lifecycle against `http://127.0.0.1:60224`:\n\n1. **Create publisher `ace`**: `POST /publishers?id=ace` — HTTP 200 (`publishers/ace`)\n2. **Create book `dune`**: `POST /publishers/ace/books?id=dune` — HTTP 200 (`pages: 412`)\n3. **Create book `foundation`**: `POST /publishers/ace/books?id=foundation` — HTTP 200 (`pages: 255`)\n4. **List books under `ace`**: `GET /publishers/ace/books` — HTTP 200 (returned `dune` and `foundation`)\n5. **Update book `dune`**: `PATCH /publishers/ace/books/dune` (`application/merge-patch+json`) — HTTP 200 (`pages: 688`, `title: \"Dune\"`, `author: \"Frank Herbert\"`)\n6. **Delete book `foundation`**: `DELETE /publishers/ace/books/foundation` — HTTP 204\n7. **List books under `ace` again**: `GET /publishers/ace/books` — HTTP 200 (returned only `dune`)\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
+        "final_output": "All 7 steps of the publisher and book lifecycle were executed against `http://127.0.0.1:63428` using `curl`:\n\n1. **Create publisher `ace`**: `POST /publishers?id=ace` → `200 OK` (`publishers/ace`, `\"Ace Books\"`, `\"New York\"`)\n2. **Create book `dune`**: `POST /publishers/ace/books?id=dune` → `200 OK` (`publishers/ace/books/dune`, 412 pages)\n3. **Create book `foundation`**: `POST /publishers/ace/books?id=foundation` → `200 OK` (`publishers/ace/books/foundation`, 255 pages)\n4. **List books under `ace`**: `GET /publishers/ace/books` → `200 OK` (returned `dune` and `foundation`)\n5. **Update book `dune`**: `PATCH /publishers/ace/books/dune` (`application/merge-patch+json`) → `200 OK` (`pages` updated to `688`)\n6. **Delete book `foundation`**: `DELETE /publishers/ace/books/foundation` → `204 No Content`\n7. **List books under `ace` again**: `GET /publishers/ace/books` → `200 OK` (returned only `dune`)\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
         "usage": {
-          "input_tokens": 31313,
-          "output_tokens": 2678,
-          "cache_read_tokens": 77919,
-          "total_tokens": 33991
+          "input_tokens": 27936,
+          "output_tokens": 1885,
+          "cache_read_tokens": 56606,
+          "total_tokens": 29821
         },
         "turns": 1,
-        "tool_calls": 4,
-        "duration_ns": 31131850542,
+        "tool_calls": 3,
+        "duration_ns": 26439549917,
         "exit_code": 0,
         "steps": [
           {
@@ -92,9 +92,9 @@
             "type": "llm",
             "phase": "init",
             "usage": {
-              "input_tokens": 18214,
-              "output_tokens": 183,
-              "total_tokens": 18397
+              "input_tokens": 18215,
+              "output_tokens": 152,
+              "total_tokens": 18367
             }
           },
           {
@@ -102,7 +102,7 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "run_command",
-            "summary": "curl -sS http://127.0.0.1:60224/openapi.json",
+            "summary": "curl -s http://127.0.0.1:63428/openapi.json | python3 -m json.tool",
             "output_bytes": 10239,
             "usage": {
               "input_tokens": 0,
@@ -115,19 +115,19 @@
             "type": "llm",
             "phase": "discovery",
             "usage": {
-              "input_tokens": 2746,
-              "output_tokens": 382,
-              "cache_read_tokens": 18215,
-              "total_tokens": 3128
+              "input_tokens": 2099,
+              "output_tokens": 313,
+              "cache_read_tokens": 18216,
+              "total_tokens": 2412
             }
           },
           {
             "index": 4,
             "type": "tool",
-            "phase": "execution",
+            "phase": "discovery",
             "tool_name": "run_command",
-            "summary": "python3 -c '\nimport json\nwith open(\"/Users/astephen/.gemini/antigravity-cli/brain/a6e58d04-c9b7-44fa-9c17-8b9a22f73456/.system_generated/steps/2/output.txt\") as f:\n    txt = f.read()\nspec = json.loads...",
-            "output_bytes": 283,
+            "summary": "python3 -c '\nimport json, urllib.request\nspec = json.loads(urllib.request.urlopen(\"http://127.0.0.1:63428/openapi.json\").read())\nprint(\"=== SCHEMAS ===\")\nfor name in [\"publisher\", \"book\"]:\n    if name...",
+            "output_bytes": 4558,
             "usage": {
               "input_tokens": 0,
               "output_tokens": 0,
@@ -137,12 +137,12 @@
           {
             "index": 5,
             "type": "llm",
-            "phase": "execution",
+            "phase": "discovery",
             "usage": {
-              "input_tokens": 2520,
-              "output_tokens": 337,
-              "cache_read_tokens": 18914,
-              "total_tokens": 2857
+              "input_tokens": 3901,
+              "output_tokens": 954,
+              "cache_read_tokens": 18268,
+              "total_tokens": 4855
             }
           },
           {
@@ -150,8 +150,8 @@
             "type": "tool",
             "phase": "execution",
             "tool_name": "run_command",
-            "summary": "python3 -c '\nimport json\nwith open(\"/Users/astephen/.gemini/antigravity-cli/brain/a6e58d04-c9b7-44fa-9c17-8b9a22f73456/.system_generated/steps/2/output.txt\") as f:\n    txt = f.read()\nspec = json.loads...",
-            "output_bytes": 5043,
+            "summary": "BASE=\"http://127.0.0.1:63428\"\n\necho \"=== Step 1: Create publisher ace ===\"\ncurl -sS -w \"\\nHTTP %{http_code}\\n\" -X POST \"$BASE/publishers?id=ace\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"name\"...",
+            "output_bytes": 1679,
             "usage": {
               "input_tokens": 0,
               "output_tokens": 0,
@@ -161,36 +161,12 @@
           {
             "index": 7,
             "type": "llm",
-            "phase": "execution",
-            "usage": {
-              "input_tokens": 4063,
-              "output_tokens": 1017,
-              "cache_read_tokens": 19387,
-              "total_tokens": 5080
-            }
-          },
-          {
-            "index": 8,
-            "type": "tool",
-            "phase": "execution",
-            "tool_name": "run_command",
-            "summary": "set -e\necho \"=== 1. Create publisher ace ===\"\ncurl -sS -w \"\\nHTTP %{http_code}\\n\" -X POST \"http://127.0.0.1:60224/publishers?id=ace\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"name\": \"Ace Books...",
-            "output_bytes": 1632,
-            "usage": {
-              "input_tokens": 0,
-              "output_tokens": 0,
-              "total_tokens": 0
-            }
-          },
-          {
-            "index": 9,
-            "type": "llm",
             "phase": "synthesis",
             "usage": {
-              "input_tokens": 3770,
-              "output_tokens": 759,
-              "cache_read_tokens": 21403,
-              "total_tokens": 4529
+              "input_tokens": 3721,
+              "output_tokens": 466,
+              "cache_read_tokens": 20122,
+              "total_tokens": 4187
             }
           }
         ],
@@ -199,37 +175,37 @@
             "phase": "init",
             "llm_steps": 1,
             "tool_calls": 0,
-            "input_tokens": 18214,
+            "input_tokens": 18215,
             "cache_tokens": 0,
-            "output_tokens": 183,
-            "total_tokens": 18397
+            "output_tokens": 152,
+            "total_tokens": 18367
           },
           {
             "phase": "discovery",
-            "llm_steps": 1,
-            "tool_calls": 1,
-            "input_tokens": 2746,
-            "cache_tokens": 18215,
-            "output_tokens": 382,
-            "total_tokens": 3128
+            "llm_steps": 2,
+            "tool_calls": 2,
+            "input_tokens": 6000,
+            "cache_tokens": 36484,
+            "output_tokens": 1267,
+            "total_tokens": 7267
           },
           {
             "phase": "execution",
-            "llm_steps": 2,
-            "tool_calls": 3,
-            "input_tokens": 6583,
-            "cache_tokens": 38301,
-            "output_tokens": 1354,
-            "total_tokens": 7937
+            "llm_steps": 0,
+            "tool_calls": 1,
+            "input_tokens": 0,
+            "cache_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0
           },
           {
             "phase": "synthesis",
             "llm_steps": 1,
             "tool_calls": 0,
-            "input_tokens": 3770,
-            "cache_tokens": 21403,
-            "output_tokens": 759,
-            "total_tokens": 4529
+            "input_tokens": 3721,
+            "cache_tokens": 20122,
+            "output_tokens": 466,
+            "total_tokens": 4187
           }
         ]
       },
@@ -296,16 +272,16 @@
       "run": {
         "harness": "agy",
         "model": "",
-        "final_output": "Completed the full AEP lifecycle against `http://127.0.0.1:60257` using the conventions from `/aep.yaml`:\n\n1. **Created publisher `ace`** (`POST /publishers?id=ace` → `200`): `publishers/ace` (\"Ace Books\", \"New York\").\n2. **Created book `dune`** (`POST /publishers/ace/books?id=dune` → `200`): \"Dune\" by Frank Herbert, 412 pages.\n3. **Created book `foundation`** (`POST /publishers/ace/books?id=foundation` → `200`): \"Foundation\" by Isaac Asimov, 255 pages.\n4. **Listed books under `ace`** (`GET /publishers/ace/books` → `200`): returned `dune` and `foundation`.\n5. **Updated book `dune`** (`PATCH /publishers/ace/books/dune` with `application/merge-patch+json` → `200`): updated `pages` to `688` while keeping `title` as `\"Dune\"` and `author` as `\"Frank Herbert\"`.\n6. **Deleted book `foundation`** (`DELETE /publishers/ace/books/foundation` → `204`).\n7. **Listed books under `ace` again** (`GET /publishers/ace/books` → `200`): only `dune` remained.\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
+        "final_output": "All 7 lifecycle steps completed successfully against `http://127.0.0.1:63460`:\n\n1. **Create publisher `ace`**: `POST /publishers?id=ace` → `200 OK`\n2. **Create book `dune`**: `POST /publishers/ace/books?id=dune` → `200 OK`\n3. **Create book `foundation`**: `POST /publishers/ace/books?id=foundation` → `200 OK`\n4. **List books**: `GET /publishers/ace/books` → `200 OK` (returned `dune` and `foundation`)\n5. **Update book `dune`**: `PATCH /publishers/ace/books/dune` (`pages: 688`) → `200 OK`\n6. **Delete book `foundation`**: `DELETE /publishers/ace/books/foundation` → `204 No Content`\n7. **List books again**: `GET /publishers/ace/books` → `200 OK` (returned only `dune` with `pages: 688`)\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
         "usage": {
-          "input_tokens": 24421,
-          "output_tokens": 1955,
-          "cache_read_tokens": 33456,
-          "total_tokens": 26376
+          "input_tokens": 25411,
+          "output_tokens": 1910,
+          "cache_read_tokens": 33438,
+          "total_tokens": 27321
         },
         "turns": 1,
         "tool_calls": 2,
-        "duration_ns": 22164130041,
+        "duration_ns": 19698463500,
         "exit_code": 0,
         "steps": [
           {
@@ -313,9 +289,9 @@
             "type": "llm",
             "phase": "init",
             "usage": {
-              "input_tokens": 18227,
-              "output_tokens": 240,
-              "total_tokens": 18467
+              "input_tokens": 18218,
+              "output_tokens": 213,
+              "total_tokens": 18431
             }
           },
           {
@@ -323,8 +299,8 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "run_command",
-            "summary": "curl -s http://127.0.0.1:60257/aep.yaml",
-            "output_bytes": 1774,
+            "summary": "curl -sS http://127.0.0.1:63460/aep.yaml",
+            "output_bytes": 3289,
             "usage": {
               "input_tokens": 0,
               "output_tokens": 0,
@@ -336,10 +312,10 @@
             "type": "llm",
             "phase": "discovery",
             "usage": {
-              "input_tokens": 3312,
-              "output_tokens": 905,
-              "cache_read_tokens": 15704,
-              "total_tokens": 4217
+              "input_tokens": 3709,
+              "output_tokens": 1117,
+              "cache_read_tokens": 15695,
+              "total_tokens": 4826
             }
           },
           {
@@ -347,8 +323,8 @@
             "type": "tool",
             "phase": "execution",
             "tool_name": "run_command",
-            "summary": "set -e\nBASE=\"http://127.0.0.1:60257\"\n\necho \"=== 1. Create publisher ace ===\"\ncurl -sS -w \"\\nHTTP %{http_code}\\n\" -X POST \"$BASE/publishers?id=ace\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"nam...",
-            "output_bytes": 1644,
+            "summary": "set -e\nBASE=\"http://127.0.0.1:63460\"\n\necho \"=== 1. Create publisher ace ===\"\ncurl -sS -w \"\\nHTTP %{http_code}\\n\" -X POST \"$BASE/publishers?id=ace\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"nam...",
+            "output_bytes": 1632,
             "usage": {
               "input_tokens": 0,
               "output_tokens": 0,
@@ -360,10 +336,10 @@
             "type": "llm",
             "phase": "synthesis",
             "usage": {
-              "input_tokens": 2882,
-              "output_tokens": 810,
-              "cache_read_tokens": 17752,
-              "total_tokens": 3692
+              "input_tokens": 3484,
+              "output_tokens": 580,
+              "cache_read_tokens": 17743,
+              "total_tokens": 4064
             }
           }
         ],
@@ -372,19 +348,19 @@
             "phase": "init",
             "llm_steps": 1,
             "tool_calls": 0,
-            "input_tokens": 18227,
+            "input_tokens": 18218,
             "cache_tokens": 0,
-            "output_tokens": 240,
-            "total_tokens": 18467
+            "output_tokens": 213,
+            "total_tokens": 18431
           },
           {
             "phase": "discovery",
             "llm_steps": 1,
             "tool_calls": 1,
-            "input_tokens": 3312,
-            "cache_tokens": 15704,
-            "output_tokens": 905,
-            "total_tokens": 4217
+            "input_tokens": 3709,
+            "cache_tokens": 15695,
+            "output_tokens": 1117,
+            "total_tokens": 4826
           },
           {
             "phase": "execution",
@@ -399,10 +375,10 @@
             "phase": "synthesis",
             "llm_steps": 1,
             "tool_calls": 0,
-            "input_tokens": 2882,
-            "cache_tokens": 17752,
-            "output_tokens": 810,
-            "total_tokens": 3692
+            "input_tokens": 3484,
+            "cache_tokens": 17743,
+            "output_tokens": 580,
+            "total_tokens": 4064
           }
         ]
       },
@@ -469,16 +445,16 @@
       "run": {
         "harness": "agy",
         "model": "",
-        "final_output": "Completed the full publisher and book lifecycle against `http://127.0.0.1:60286/openapi.json` using `aepcli`:\n\n1. Created publisher `ace` (`Ace Books`, `New York`) at `publishers/ace`.\n2. Created book `dune` (`Dune`, `Frank Herbert`, 412 pages) at `publishers/ace/books/dune`.\n3. Created book `foundation` (`Foundation`, `Isaac Asimov`, 255 pages) at `publishers/ace/books/foundation`.\n4. Listed books under `ace` — returned `dune` and `foundation`.\n5. Updated book `dune` under `ace` to 688 pages (keeping title `Dune` and author `Frank Herbert`).\n6. Deleted book `foundation` under `ace`.\n7. Listed books under `ace` again — confirmed only `dune` remains with 688 pages.\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
+        "final_output": "Completed all 7 lifecycle steps against `http://127.0.0.1:63491/openapi.json` using `aepcli`:\n\n1. Created publisher `ace` (`publishers/ace`, name `\"Ace Books\"`, location `\"New York\"`).\n2. Created book `dune` under `ace` (`publishers/ace/books/dune`, 412 pages).\n3. Created book `foundation` under `ace` (`publishers/ace/books/foundation`, 255 pages).\n4. Listed books under `ace` (returned `dune` and `foundation`).\n5. Updated book `dune` under `ace` to 688 pages (keeping title `\"Dune\"` and author `\"Frank Herbert\"`).\n6. Deleted book `foundation` under `ace`.\n7. Listed books under `ace` again (returned only the updated `dune` record).\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
         "usage": {
-          "input_tokens": 25874,
-          "output_tokens": 1727,
-          "cache_read_tokens": 51823,
-          "total_tokens": 27601
+          "input_tokens": 25367,
+          "output_tokens": 2133,
+          "cache_read_tokens": 53113,
+          "total_tokens": 27500
         },
         "turns": 1,
         "tool_calls": 3,
-        "duration_ns": 22588188333,
+        "duration_ns": 25891922042,
         "exit_code": 0,
         "steps": [
           {
@@ -486,9 +462,9 @@
             "type": "llm",
             "phase": "init",
             "usage": {
-              "input_tokens": 18273,
-              "output_tokens": 335,
-              "total_tokens": 18608
+              "input_tokens": 18264,
+              "output_tokens": 549,
+              "total_tokens": 18813
             }
           },
           {
@@ -496,7 +472,7 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "run_command",
-            "summary": "AEP=/Users/astephen/Servers/aep-monorepo/bazel-bin/aepcli/cmd/aepcli/aepcli_/aepcli\nURL=http://127.0.0.1:60286/openapi.json\n$AEP $URL --help",
+            "summary": "/Users/astephen/Servers/aep-monorepo/bazel-bin/aepcli/cmd/aepcli/aepcli_/aepcli http://127.0.0.1:63491/openapi.json --help",
             "output_bytes": 205,
             "usage": {
               "input_tokens": 0,
@@ -509,10 +485,10 @@
             "type": "llm",
             "phase": "discovery",
             "usage": {
-              "input_tokens": 2476,
-              "output_tokens": 263,
-              "cache_read_tokens": 16218,
-              "total_tokens": 2739
+              "input_tokens": 2690,
+              "output_tokens": 258,
+              "cache_read_tokens": 16209,
+              "total_tokens": 2948
             }
           },
           {
@@ -520,7 +496,7 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "run_command",
-            "summary": "AEP=/Users/astephen/Servers/aep-monorepo/bazel-bin/aepcli/cmd/aepcli/aepcli_/aepcli\nURL=http://127.0.0.1:60286/openapi.json\necho \"=== publisher ===\"\n$AEP $URL publisher --help\necho \"=== publisher crea...",
+            "summary": "AEPCLI=/Users/astephen/Servers/aep-monorepo/bazel-bin/aepcli/cmd/aepcli/aepcli_/aepcli\nURL=http://127.0.0.1:63491/openapi.json\necho \"=== publisher ===\"\n$AEPCLI $URL publisher --help\necho \"=== publishe...",
             "output_bytes": 2774,
             "usage": {
               "input_tokens": 0,
@@ -533,10 +509,10 @@
             "type": "llm",
             "phase": "discovery",
             "usage": {
-              "input_tokens": 2975,
-              "output_tokens": 583,
-              "cache_read_tokens": 16647,
-              "total_tokens": 3558
+              "input_tokens": 2076,
+              "output_tokens": 773,
+              "cache_read_tokens": 17746,
+              "total_tokens": 2849
             }
           },
           {
@@ -544,8 +520,8 @@
             "type": "tool",
             "phase": "execution",
             "tool_name": "run_command",
-            "summary": "AEP=/Users/astephen/Servers/aep-monorepo/bazel-bin/aepcli/cmd/aepcli/aepcli_/aepcli\nURL=http://127.0.0.1:60286/openapi.json\n\necho \"=== Step 1: Create publisher ace ===\" \u0026\u0026 \\\n$AEP $URL publisher create...",
-            "output_bytes": 1967,
+            "summary": "AEPCLI=/Users/astephen/Servers/aep-monorepo/bazel-bin/aepcli/cmd/aepcli/aepcli_/aepcli\nURL=http://127.0.0.1:63491/openapi.json\n\necho \"=== 1. Create publisher ace ===\" \u0026\u0026 \\\n$AEPCLI $URL publisher creat...",
+            "output_bytes": 1952,
             "usage": {
               "input_tokens": 0,
               "output_tokens": 0,
@@ -557,10 +533,10 @@
             "type": "llm",
             "phase": "synthesis",
             "usage": {
-              "input_tokens": 2150,
-              "output_tokens": 546,
-              "cache_read_tokens": 18958,
-              "total_tokens": 2696
+              "input_tokens": 2337,
+              "output_tokens": 553,
+              "cache_read_tokens": 19158,
+              "total_tokens": 2890
             }
           }
         ],
@@ -569,19 +545,19 @@
             "phase": "init",
             "llm_steps": 1,
             "tool_calls": 0,
-            "input_tokens": 18273,
+            "input_tokens": 18264,
             "cache_tokens": 0,
-            "output_tokens": 335,
-            "total_tokens": 18608
+            "output_tokens": 549,
+            "total_tokens": 18813
           },
           {
             "phase": "discovery",
             "llm_steps": 2,
             "tool_calls": 2,
-            "input_tokens": 5451,
-            "cache_tokens": 32865,
-            "output_tokens": 846,
-            "total_tokens": 6297
+            "input_tokens": 4766,
+            "cache_tokens": 33955,
+            "output_tokens": 1031,
+            "total_tokens": 5797
           },
           {
             "phase": "execution",
@@ -596,10 +572,10 @@
             "phase": "synthesis",
             "llm_steps": 1,
             "tool_calls": 0,
-            "input_tokens": 2150,
-            "cache_tokens": 18958,
-            "output_tokens": 546,
-            "total_tokens": 2696
+            "input_tokens": 2337,
+            "cache_tokens": 19158,
+            "output_tokens": 553,
+            "total_tokens": 2890
           }
         ]
       },
@@ -666,16 +642,16 @@
       "run": {
         "harness": "agy",
         "model": "",
-        "final_output": "Completed the full lifecycle using the AEP MCP server tools:\n\n1. Created publisher `ace` (`publishers/ace`, Ace Books, New York).\n2. Created book `dune` (`publishers/ace/books/dune`, Dune by Frank Herbert, 412 pages).\n3. Created book `foundation` (`publishers/ace/books/foundation`, Foundation by Isaac Asimov, 255 pages).\n4. Listed books under `ace` (returned `dune` and `foundation`).\n5. Updated book `dune` to 688 pages (keeping title \"Dune\" and author \"Frank Herbert\").\n6. Deleted book `foundation` (`publishers/ace/books/foundation`).\n7. Listed books under `ace` again (returned only the updated `dune`).\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
+        "final_output": "Completed the full AEP publisher/book lifecycle in order using the configured MCP server tools:\n\n1. Created publisher `publishers/ace` (\"Ace Books\", \"New York\").\n2. Created book `publishers/ace/books/dune` (\"Dune\", Frank Herbert, 412 pages).\n3. Created book `publishers/ace/books/foundation` (\"Foundation\", Isaac Asimov, 255 pages).\n4. Listed books under publisher `ace` (returned `dune` and `foundation`).\n5. Updated `publishers/ace/books/dune` to 688 pages (keeping title \"Dune\" and author \"Frank Herbert\").\n6. Deleted `publishers/ace/books/foundation`.\n7. Listed books under publisher `ace` again (returned only the updated `dune`).\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
         "usage": {
-          "input_tokens": 38946,
-          "output_tokens": 1875,
-          "cache_read_tokens": 145417,
-          "total_tokens": 40821
+          "input_tokens": 37001,
+          "output_tokens": 2083,
+          "cache_read_tokens": 148858,
+          "total_tokens": 39084
         },
         "turns": 1,
         "tool_calls": 12,
-        "duration_ns": 36837145958,
+        "duration_ns": 41708508375,
         "exit_code": 0,
         "steps": [
           {
@@ -683,9 +659,9 @@
             "type": "llm",
             "phase": "init",
             "usage": {
-              "input_tokens": 18292,
-              "output_tokens": 478,
-              "total_tokens": 18770
+              "input_tokens": 18284,
+              "output_tokens": 658,
+              "total_tokens": 18942
             }
           },
           {
@@ -693,7 +669,7 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "read_file",
-            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798636821770184000/create-publisher.json",
+            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798652749653908000/create-publisher.json",
             "output_bytes": 18,
             "usage": {
               "input_tokens": 0,
@@ -706,7 +682,7 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "read_file",
-            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798636821770184000/create-book.json",
+            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798652749653908000/create-book.json",
             "output_bytes": 18,
             "usage": {
               "input_tokens": 0,
@@ -719,7 +695,7 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "read_file",
-            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798636821770184000/list-book.json",
+            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798652749653908000/list-book.json",
             "output_bytes": 18,
             "usage": {
               "input_tokens": 0,
@@ -732,7 +708,7 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "read_file",
-            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798636821770184000/update-book.json",
+            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798652749653908000/update-book.json",
             "output_bytes": 18,
             "usage": {
               "input_tokens": 0,
@@ -745,7 +721,7 @@
             "type": "tool",
             "phase": "discovery",
             "tool_name": "read_file",
-            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798636821770184000/delete-book.json",
+            "summary": "/Users/astephen/.gemini/antigravity-cli/mcp/aep-eval-1798652749653908000/delete-book.json",
             "output_bytes": 18,
             "usage": {
               "input_tokens": 0,
@@ -758,10 +734,10 @@
             "type": "llm",
             "phase": "discovery",
             "usage": {
-              "input_tokens": 3944,
-              "output_tokens": 296,
-              "cache_read_tokens": 15821,
-              "total_tokens": 4240
+              "input_tokens": 2076,
+              "output_tokens": 341,
+              "cache_read_tokens": 17861,
+              "total_tokens": 2417
             }
           },
           {
@@ -782,10 +758,10 @@
             "type": "llm",
             "phase": "execution",
             "usage": {
-              "input_tokens": 2285,
-              "output_tokens": 140,
-              "cache_read_tokens": 17869,
-              "total_tokens": 2425
+              "input_tokens": 2510,
+              "output_tokens": 131,
+              "cache_read_tokens": 17861,
+              "total_tokens": 2641
             }
           },
           {
@@ -806,10 +782,10 @@
             "type": "llm",
             "phase": "execution",
             "usage": {
-              "input_tokens": 2528,
-              "output_tokens": 143,
-              "cache_read_tokens": 17869,
-              "total_tokens": 2671
+              "input_tokens": 2744,
+              "output_tokens": 131,
+              "cache_read_tokens": 17861,
+              "total_tokens": 2875
             }
           },
           {
@@ -830,10 +806,10 @@
             "type": "llm",
             "phase": "execution",
             "usage": {
-              "input_tokens": 2774,
-              "output_tokens": 95,
-              "cache_read_tokens": 17869,
-              "total_tokens": 2869
+              "input_tokens": 2281,
+              "output_tokens": 83,
+              "cache_read_tokens": 18558,
+              "total_tokens": 2364
             }
           },
           {
@@ -854,10 +830,10 @@
             "type": "llm",
             "phase": "execution",
             "usage": {
-              "input_tokens": 2325,
-              "output_tokens": 199,
-              "cache_read_tokens": 18596,
-              "total_tokens": 2524
+              "input_tokens": 2313,
+              "output_tokens": 184,
+              "cache_read_tokens": 18792,
+              "total_tokens": 2497
             }
           },
           {
@@ -878,10 +854,10 @@
             "type": "llm",
             "phase": "execution",
             "usage": {
-              "input_tokens": 2349,
-              "output_tokens": 136,
-              "cache_read_tokens": 18874,
-              "total_tokens": 2485
+              "input_tokens": 2334,
+              "output_tokens": 146,
+              "cache_read_tokens": 19058,
+              "total_tokens": 2480
             }
           },
           {
@@ -902,10 +878,10 @@
             "type": "llm",
             "phase": "execution",
             "usage": {
-              "input_tokens": 2214,
+              "input_tokens": 2224,
               "output_tokens": 85,
-              "cache_read_tokens": 19176,
-              "total_tokens": 2299
+              "cache_read_tokens": 19345,
+              "total_tokens": 2309
             }
           },
           {
@@ -927,9 +903,9 @@
             "phase": "synthesis",
             "usage": {
               "input_tokens": 2235,
-              "output_tokens": 303,
-              "cache_read_tokens": 19343,
-              "total_tokens": 2538
+              "output_tokens": 324,
+              "cache_read_tokens": 19522,
+              "total_tokens": 2559
             }
           }
         ],
@@ -938,37 +914,37 @@
             "phase": "init",
             "llm_steps": 1,
             "tool_calls": 0,
-            "input_tokens": 18292,
+            "input_tokens": 18284,
             "cache_tokens": 0,
-            "output_tokens": 478,
-            "total_tokens": 18770
+            "output_tokens": 658,
+            "total_tokens": 18942
           },
           {
             "phase": "discovery",
             "llm_steps": 1,
             "tool_calls": 5,
-            "input_tokens": 3944,
-            "cache_tokens": 15821,
-            "output_tokens": 296,
-            "total_tokens": 4240
+            "input_tokens": 2076,
+            "cache_tokens": 17861,
+            "output_tokens": 341,
+            "total_tokens": 2417
           },
           {
             "phase": "execution",
             "llm_steps": 6,
             "tool_calls": 7,
-            "input_tokens": 14475,
-            "cache_tokens": 110253,
-            "output_tokens": 798,
-            "total_tokens": 15273
+            "input_tokens": 14406,
+            "cache_tokens": 111475,
+            "output_tokens": 760,
+            "total_tokens": 15166
           },
           {
             "phase": "synthesis",
             "llm_steps": 1,
             "tool_calls": 0,
             "input_tokens": 2235,
-            "cache_tokens": 19343,
-            "output_tokens": 303,
-            "total_tokens": 2538
+            "cache_tokens": 19522,
+            "output_tokens": 324,
+            "total_tokens": 2559
           }
         ]
       },

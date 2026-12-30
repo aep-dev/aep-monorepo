@@ -256,7 +256,7 @@ func (es *EvalServer) serveCompactManifest(w http.ResponseWriter) {
 	if a.ServerURL == "" {
 		a.ServerURL = es.URL
 	}
-	yamlStr := aepmanifest.RenderCompactYAML(a)
+	yamlStr := aepmanifest.RenderCompactYAMLWithOpenAPI(a, &doc)
 	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(yamlStr))
