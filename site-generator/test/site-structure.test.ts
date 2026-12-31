@@ -1,142 +1,134 @@
 import { describe, it, expect } from "@jest/globals";
 import {
+  buildSiteStructureFromDocs,
   createEmptySiteStructure,
-  addOverviewPage,
-  addToolingPage,
-  addLinterRules,
-  addOpenAPILinterRules,
-  addAEPEdition,
+  getLatestEditionName,
+  type DocEntryLike,
 } from "../src/utils/site-structure";
-import {
-  assembleSidebarFromSiteStructure,
-  readSiteStructure,
-} from "../src/utils/sidebar-from-site-structure";
 
-describe("Site Structure", () => {
-  it("should create an empty site structure", () => {
+describe("Site Structure from Docs Collection", () => {
+  it("creates an empty site structure", () => {
     const siteStructure = createEmptySiteStructure();
     expect(siteStructure.overview.pages.length).toBe(0);
     expect(Object.keys(siteStructure.aeps.editions).length).toBe(0);
     expect(siteStructure.tooling.pages.length).toBe(0);
   });
 
-  it("should add overview pages", () => {
-    let siteStructure = createEmptySiteStructure();
-    siteStructure = addOverviewPage(siteStructure, {
-      label: "contributing",
-      link: "contributing",
-    });
-    expect(siteStructure.overview.pages.length).toBe(1);
-    expect(siteStructure.overview.pages[0].label).toBe("contributing");
-  });
-
-  it("should add tooling pages", () => {
-    let siteStructure = createEmptySiteStructure();
-    siteStructure = addToolingPage(siteStructure, {
-      label: "Website",
-      link: "tooling/website",
-    });
-    expect(siteStructure.tooling.pages.length).toBe(1);
-    expect(siteStructure.tooling.pages[0].label).toBe("Website");
-  });
-
-  it("should add linter rules", () => {
-    let siteStructure = createEmptySiteStructure();
-    siteStructure = addLinterRules(siteStructure, ["0001", "0002"]);
-    expect(siteStructure.tooling.linterRules).toBeDefined();
-    expect(siteStructure.tooling.linterRules?.length).toBe(2);
-  });
-
-  it("should add OpenAPI linter rules", () => {
-    let siteStructure = createEmptySiteStructure();
-    siteStructure = addOpenAPILinterRules(siteStructure, ["0001", "0002"]);
-    expect(siteStructure.tooling.openAPILinterRules).toBeDefined();
-    expect(siteStructure.tooling.openAPILinterRules?.length).toBe(2);
-  });
-
-  it("should add AEP edition", () => {
-    let siteStructure = createEmptySiteStructure();
-    const mockAEPs = [
+  it("derives overview, tooling, linter rules, and sorted AEP editions", () => {
+    const entries: DocEntryLike[] = [
+      {
+        id: "contributing",
+        data: { title: "Contributing", section: "overview" },
+      },
+      { id: "adopting", data: { title: "Adopting", section: "overview" } },
+      { id: "faq", data: { title: "FAQ", section: "overview" } },
+      {
+        id: "tooling/website",
+        data: {
+          title: "AEP Site Generator",
+          section: "tooling",
+          sidebarLabel: "Website",
+        },
+      },
+      {
+        id: "tooling/linter/rules/0131",
+        data: {
+          title: "AEP-0131 Linter Rules",
+          section: "linter-rule",
+          ruleAep: "0131",
+        },
+      },
+      {
+        id: "tooling/openapi-linter/rules/0132",
+        data: {
+          title: "AEP-0132 Linter Rules",
+          section: "openapi-linter-rule",
+          ruleAep: "0132",
+        },
+      },
+      {
+        id: "131",
+        data: {
+          title: "Get",
+          isAEP: true,
+          id: 131,
+          aepId: "131",
+          aepSlug: "get",
+          edition: "aep-2028-preview",
+          editionFolder: ".",
+          category: "standard-methods",
+          categoryTitle: "Standard Methods",
+          categoryOrder: 1,
+          order: 10,
+          state: "approved",
+        },
+      },
       {
         id: "1",
-        title: "Test AEP",
-        slug: "test-aep",
-        frontmatter: { state: "approved" },
-        category: "design-patterns",
-        order: 1,
-        contents: null as any,
+        data: {
+          title: "Purpose",
+          isAEP: true,
+          id: 1,
+          aepId: "1",
+          aepSlug: "purpose",
+          edition: "aep-2028-preview",
+          editionFolder: ".",
+          category: "meta",
+          categoryTitle: "Meta",
+          categoryOrder: 0,
+          order: 1,
+          state: "approved",
+        },
       },
-    ];
-    const mockGroups = {
-      categories: [{ code: "design-patterns", title: "Design Patterns" }],
-    };
-
-    siteStructure = addAEPEdition(
-      siteStructure,
-      "general",
-      mockAEPs,
-      mockGroups,
-    );
-
-    expect(siteStructure.aeps.editions["general"]).toBeDefined();
-    expect(siteStructure.aeps.editions["general"].categories.length).toBe(1);
-    expect(
-      siteStructure.aeps.editions["general"].categories[0].aeps.length,
-    ).toBe(1);
-  });
-
-  it("should assemble sidebar from site structure", () => {
-    let siteStructure = createEmptySiteStructure();
-
-    // Add some overview pages
-    siteStructure = addOverviewPage(siteStructure, {
-      label: "contributing",
-      link: "contributing",
-    });
-
-    // Add some AEPs
-    const mockAEPs = [
       {
-        id: "1",
-        title: "Test AEP",
-        slug: "test-aep",
-        frontmatter: { state: "approved" },
-        category: "design-patterns",
-        order: 1,
-        contents: null as any,
+        id: "aep-2026/1",
+        data: {
+          title: "Purpose (2026)",
+          isAEP: true,
+          id: 1,
+          aepId: "1",
+          aepSlug: "purpose",
+          edition: "aep-2026",
+          editionFolder: "aep-2026",
+          category: "meta",
+          categoryTitle: "Meta",
+          categoryOrder: 0,
+          order: 1,
+          state: "reviewing",
+        },
       },
     ];
-    const mockGroups = {
-      categories: [{ code: "design-patterns", title: "Design Patterns" }],
-    };
-    siteStructure = addAEPEdition(
-      siteStructure,
-      "general",
-      mockAEPs,
-      mockGroups,
-    );
 
-    // Add some tooling pages
-    siteStructure = addToolingPage(siteStructure, {
-      label: "Website",
-      link: "tooling/website",
-    });
+    const siteStructure = buildSiteStructureFromDocs(entries);
 
-    // Assemble sidebar
-    const sidebar = assembleSidebarFromSiteStructure(siteStructure);
+    // Overview pages sorted alphabetically with contributing last
+    expect(siteStructure.overview.pages.map((p) => p.link)).toEqual([
+      "adopting",
+      "faq",
+      "contributing",
+    ]);
 
-    expect(sidebar.length).toBe(4);
+    // Tooling & linters
+    expect(siteStructure.tooling.pages).toEqual([
+      { label: "Website", link: "tooling/website" },
+    ]);
+    expect(siteStructure.tooling.linterRules).toEqual(["0131"]);
+    expect(siteStructure.tooling.openAPILinterRules).toEqual(["0132"]);
 
-    const overviewSection = sidebar.find((s) => s.label === "Overview");
-    expect(overviewSection).toBeDefined();
-    expect(overviewSection?.items.length).toBe(1);
+    // Latest edition detection
+    expect(getLatestEditionName(siteStructure)).toBe("aep-2028-preview");
 
-    const aepsSection = sidebar.find((s) => s.label === "AEPs");
-    expect(aepsSection).toBeDefined();
-    expect(aepsSection?.items.length).toBe(1);
+    // Category ordering and AEP metadata per edition
+    const latest = siteStructure.aeps.editions["aep-2028-preview"];
+    expect(latest.categories.map((c) => c.code)).toEqual([
+      "meta",
+      "standard-methods",
+    ]);
+    expect(latest.categories[0].aeps[0].status).toBe("approved");
 
-    const toolingSection = sidebar.find((s) => s.label === "Tooling");
-    expect(toolingSection).toBeDefined();
-    expect(toolingSection?.items.length).toBe(1);
+    const ed2026 = siteStructure.aeps.editions["aep-2026"];
+    expect(ed2026.folder).toBe("aep-2026");
+    expect(ed2026.categories[0].aeps[0].title).toBe("Purpose (2026)");
+    expect(ed2026.categories[0].aeps[0].status).toBe("reviewing");
   });
 });

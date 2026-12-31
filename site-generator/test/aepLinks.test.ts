@@ -1,155 +1,84 @@
-import { Markdown } from "../scripts/src/markdown";
 import { describe, it, expect } from "@jest/globals";
+import { createMarkdownProcessor } from "@astrojs/markdown-remark";
+import remarkAep from "../src/plugins/remark-aep";
 
-describe("AEP Link Transformations", () => {
-  it("should convert [text][aep-123] to AepLink component", () => {
-    const content = `
-# Test Document
+async function renderAep(
+  markdown: string,
+  editionFolder: string = ".",
+): Promise<string> {
+  const processor = await createMarkdownProcessor({
+    remarkPlugins: [[remarkAep, { alwaysApply: true, editionFolder }]],
+  });
+  const result = await processor.render(markdown);
+  return result.code;
+}
 
-See the [Create][aep-133] method for more details.
-Also check out [List][aep-132] and [Update][aep-134].
-`;
+describe("remarkAep plugin", () => {
+  it("converts [text][aep-123] references into edition-aware links", async () => {
+    const md = `See the [Create][aep-133] method and [List][aep-132].`;
 
-    const markdown = new Markdown(content, {});
-    markdown.substituteAEPLinks();
+    const latestHtml = await renderAep(md, ".");
+    expect(latestHtml).toContain('<a href="/133">Create</a>');
+    expect(latestHtml).toContain('<a href="/132">List</a>');
 
-    const result = markdown.contents;
-
-    expect(result).toContain('<AepLink href="/133">Create</AepLink>');
-    expect(result).toContain('<AepLink href="/132">List</AepLink>');
-    expect(result).toContain('<AepLink href="/134">Update</AepLink>');
-
-    // Verify component was added to imports
-    expect(
-      markdown.components.some(
-        (c) =>
-          c.names.includes("AepLink") && c.path === "@components/AepLink.astro",
-      ),
-    ).toBe(true);
+    const editionHtml = await renderAep(md, "aep-2026");
+    expect(editionHtml).toContain('<a href="/aep-2026/133">Create</a>');
+    expect(editionHtml).toContain('<a href="/aep-2026/132">List</a>');
   });
 
-  it("should convert standalone AEP references", () => {
-    const content = `
-# Test Document
+  it("converts standalone AEP references (case-insensitive)", async () => {
+    const md = `This relates to aep-123, aep-456, and AEP-789.`;
 
-This is related to aep-123 and aep-456.
-Another reference to AEP-789 (case insensitive).
-`;
+    const latestHtml = await renderAep(md, ".");
+    expect(latestHtml).toContain('<a href="/123">aep-123</a>');
+    expect(latestHtml).toContain('<a href="/456">aep-456</a>');
+    expect(latestHtml).toContain('<a href="/789">AEP-789</a>');
 
-    const markdown = new Markdown(content, {});
-    markdown.substituteStandaloneAEPReferences();
-
-    const result = markdown.contents;
-
-    expect(result).toContain('<AepLink href="/123">aep-123</AepLink>');
-    expect(result).toContain('<AepLink href="/456">aep-456</AepLink>');
-    expect(result).toContain('<AepLink href="/789">AEP-789</AepLink>');
-
-    // Verify component was added to imports
-    expect(
-      markdown.components.some(
-        (c) =>
-          c.names.includes("AepLink") && c.path === "@components/AepLink.astro",
-      ),
-    ).toBe(true);
+    const editionHtml = await renderAep(md, "aep-2026");
+    expect(editionHtml).toContain('<a href="/aep-2026/789">AEP-789</a>');
   });
 
-  it("should convert plain markdown links to AepLink", () => {
-    const content = `
-# Test Document
+  it("rewrites plain numeric AEP links and legacy relative definitions", async () => {
+    const md = `See [Create](/133), [resource type], and [field case].
 
-See [Create](/133) for more details.
-Also check [List](/132) and [Update](/134).
-`;
+[resource type]: ./0004
+[field case]: ./0140.md#case`;
 
-    const markdown = new Markdown(content, {});
-    markdown.substitutePlainAEPLinks();
+    const latestHtml = await renderAep(md, ".");
+    expect(latestHtml).toContain('<a href="/133">Create</a>');
+    expect(latestHtml).toContain('<a href="/4">resource type</a>');
+    expect(latestHtml).toContain('<a href="/140#case">field case</a>');
 
-    const result = markdown.contents;
-
-    expect(result).toContain('<AepLink href="/133">Create</AepLink>');
-    expect(result).toContain('<AepLink href="/132">List</AepLink>');
-    expect(result).toContain('<AepLink href="/134">Update</AepLink>');
-
-    // Verify component was added to imports
-    expect(
-      markdown.components.some(
-        (c) =>
-          c.names.includes("AepLink") && c.path === "@components/AepLink.astro",
-      ),
-    ).toBe(true);
-  });
-
-  it("should not convert links to non-AEP pages", () => {
-    const content = `
-# Test Document
-
-See [documentation](/docs/getting-started) for more.
-Also visit [our blog](/blog/2024/hello-world).
-`;
-
-    const markdown = new Markdown(content, {});
-    markdown.substitutePlainAEPLinks();
-
-    const result = markdown.contents;
-
-    // These should remain as plain markdown
-    expect(result).not.toContain("AepLink");
-    expect(result).toContain("[documentation](/docs/getting-started)");
-  });
-
-  it("should only import AepLink component once", () => {
-    const content = `
-# Test Document
-
-See [Create][aep-133] and aep-134 and [Delete](/135).
-`;
-
-    const markdown = new Markdown(content, {});
-    markdown
-      .substituteAEPLinks()
-      .substituteStandaloneAEPReferences()
-      .substitutePlainAEPLinks();
-
-    // Count how many times AepLink appears in components
-    const aepLinkComponents = markdown.components.filter(
-      (c) =>
-        c.names.includes("AepLink") && c.path === "@components/AepLink.astro",
-    );
-
-    expect(aepLinkComponents.length).toBe(1);
-
-    // Verify all three AepLinks are in the content
-    expect(markdown.contents).toContain(
-      '<AepLink href="/133">Create</AepLink>',
-    );
-    expect(markdown.contents).toContain(
-      '<AepLink href="/134">aep-134</AepLink>',
-    );
-    expect(markdown.contents).toContain(
-      '<AepLink href="/135">Delete</AepLink>',
+    const editionHtml = await renderAep(md, "aep-2026");
+    expect(editionHtml).toContain('<a href="/aep-2026/133">Create</a>');
+    expect(editionHtml).toContain('<a href="/aep-2026/4">resource type</a>');
+    expect(editionHtml).toContain(
+      '<a href="/aep-2026/140#case">field case</a>',
     );
   });
 
-  it("should handle edge cases with AEP numbers", () => {
-    const content = `
-# Test Document
+  it("does not touch non-AEP links or code blocks", async () => {
+    const md = `Visit [docs](/docs/getting-started) and \`aep-131\` inline.
 
-See [Short](/1) and [Long](/1234).
-Also aep-9999 and [Reference][aep-007].
-`;
+\`\`\`proto
+// AEP-131 must not be rewritten inside code fences
+message Book {}
+\`\`\``;
 
-    const markdown = new Markdown(content, {});
-    markdown
-      .substituteAEPLinks()
-      .substituteStandaloneAEPReferences()
-      .substitutePlainAEPLinks();
+    const html = await renderAep(md, "aep-2026");
+    expect(html).toContain('<a href="/docs/getting-started">docs</a>');
+    expect(html).toContain("<code>aep-131</code>");
+    expect(html).not.toContain('href="/aep-2026/131"');
+  });
 
-    const result = markdown.contents;
+  it("styles RFC-2119 requirement keywords in bold", async () => {
+    const md = `APIs **must** validate input, **should not** leak errors, and **may** cache results.`;
 
-    expect(result).toContain('<AepLink href="/1">Short</AepLink>');
-    expect(result).toContain('<AepLink href="/1234">Long</AepLink>');
-    expect(result).toContain('<AepLink href="/9999">aep-9999</AepLink>');
-    expect(result).toContain('<AepLink href="/007">Reference</AepLink>');
+    const html = await renderAep(md, ".");
+    expect(html).toContain('<b class="font-extrabold text-red-700">must</b>');
+    expect(html).toContain(
+      '<b class="font-extrabold text-yellow-700">should not</b>',
+    );
+    expect(html).toContain('<b class="font-extrabold text-green-700">may</b>');
   });
 });

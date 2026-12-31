@@ -4,6 +4,7 @@ export default {
   testEnvironment: "node",
   extensionsToTreatAsEsm: [".ts"],
   moduleNameMapper: {
+    "^astro:content$": "<rootDir>/test/__mocks__/astro-content.ts",
     "^(\\.{1,2}/.*)\\.js$": "$1",
   },
   transform: {

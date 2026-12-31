@@ -4,17 +4,11 @@ _SRCS = glob(
         "scripts/**/*",
         "test/**/*",
         "public/**/*",
-        "generated/**/*",
         "*.json",
         "*.js",
         "*.mjs",
         "*.md",
         ".prettierignore",
-    ],
-    exclude = [
-        "generated/*.json",
-        "public/json-schema/**",
-        "public/llms.txt",
     ],
 )
 

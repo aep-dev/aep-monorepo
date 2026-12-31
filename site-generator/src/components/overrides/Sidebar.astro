@@ -7,14 +7,16 @@ import TabListItem from '../tabs/TabListItem.astro';
 import TabPanel from '../tabs/TabPanel.astro';
 import MobileMenuFooter from '../starlight/MobileMenuFooter.astro';
 import { getEditionFromPath, isLatestEdition } from '../../utils/versions';
+import { getSiteStructure } from '../../utils/site-structure-loader';
+import { getLatestEditionName } from '../../utils/site-structure';
 import editionsConfig from '../../../aep-editions.json';
-import siteStructure from '../../../generated/site-structure.json';
 
-const { sidebar: starlightSidebar, id } = Astro.locals.starlightRoute;
+const { id } = Astro.locals.starlightRoute;
+const siteStructure = await getSiteStructure();
 
 // Get current edition based on the path
 const currentEdition = getEditionFromPath(editionsConfig, Astro.url.pathname);
-const editionKey = currentEdition?.folder === '.' ? 'general' : currentEdition?.folder || 'general';
+const editionKey = currentEdition?.name ?? getLatestEditionName(siteStructure) ?? '';
 
 // Check if we're on a blog page
 const isBlogPage = Astro.url.pathname.startsWith('/blog');

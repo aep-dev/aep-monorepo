@@ -12,7 +12,6 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-
 # environment variables
 .env
 .env.production
@@ -22,19 +21,3 @@ pnpm-debug.log*
 
 # Local Netlify folder
 .netlify
-
-# Generated files
-generated/*.json
-src/content/docs/*.mdx
-src/content/docs/*.md
-src/content/docs/*.png
-src/content/*
-!src/content/docs/
-src/content/docs/**/*.md
-src/content/docs/**/*.mdx
-src/content/docs/**/*.png
-!src/content/docs/index.mdx
-!src/content/docs/general.mdx
-public/json-schema/**/*.json
-public/json-schema/**/*.yaml
-public/llms.txt

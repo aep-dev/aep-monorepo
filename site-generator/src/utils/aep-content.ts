@@ -1,9 +1,9 @@
 /**
- * Utility functions for fetching AEP content from different editions.
+ * Utility functions for fetching AEP content across editions from Astro's
+ * `docs` content collection.
  */
 
-import fs from "fs";
-import path from "path";
+import { getCollection } from "astro:content";
 
 export interface Edition {
   name: string;
@@ -16,91 +16,49 @@ export interface AEPContent {
   body: string;
 }
 
-function getEditionDir(
-  edition: Edition,
-  basePath: string = process.cwd(),
-): string {
+export interface AepDocEntry {
+  id: string;
+  body?: string;
+  data: Record<string, any>;
+}
+
+async function loadDocs(docs?: AepDocEntry[]): Promise<AepDocEntry[]> {
+  if (docs) return docs;
+  return (await getCollection("docs")) as AepDocEntry[];
+}
+
+function getEntryId(aepId: string, edition: Edition): string {
   if (edition.folder === ".") {
-    return path.join(basePath, "src", "content", "docs");
+    return aepId;
   }
-  return path.join(basePath, "src", "content", "docs", edition.folder);
+  return `${edition.folder}/${aepId}`;
 }
 
 /**
- * Fetches the raw MDX content for an AEP from a specific edition.
+ * Fetches the raw AEP content for a specific edition from the docs collection.
  */
 export async function getAEPContent(
   aepId: string,
   edition: Edition,
+  docs?: AepDocEntry[],
 ): Promise<AEPContent | null> {
   if (!/^\d+$/.test(aepId)) {
     return null;
   }
 
-  try {
-    const filePath = path.join(getEditionDir(edition), `${aepId}.mdx`);
-
-    // Check if file exists
-    if (!fs.existsSync(filePath)) {
-      return null;
-    }
-
-    // Read the file
-    const raw = fs.readFileSync(filePath, "utf-8");
-
-    // Parse frontmatter (simple extraction)
-    const { frontmatter, body } = parseMDX(raw);
-
-    return { raw, frontmatter, body };
-  } catch (error) {
-    console.error(
-      `Error fetching AEP ${aepId} from edition ${edition.name}:`,
-      error,
-    );
+  const allDocs = await loadDocs(docs);
+  const entryId = getEntryId(aepId, edition);
+  const entry = allDocs.find((doc) => doc.id === entryId && doc.data.isAEP);
+  if (!entry) {
     return null;
   }
-}
 
-/**
- * Simple frontmatter parser for MDX files.
- */
-function parseMDX(content: string): {
-  frontmatter: Record<string, any>;
-  body: string;
-} {
-  const frontmatterRegex = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/;
-  const match = content.match(frontmatterRegex);
-
-  if (!match) {
-    return { frontmatter: {}, body: content };
-  }
-
-  const frontmatterText = match[1];
-  const body = match[2];
-
-  // Parse YAML-like frontmatter (simple key-value pairs)
-  const frontmatter: Record<string, any> = {};
-  const lines = frontmatterText.split("\n");
-
-  for (const line of lines) {
-    const colonIndex = line.indexOf(":");
-    if (colonIndex > 0) {
-      const key = line.substring(0, colonIndex).trim();
-      let value = line.substring(colonIndex + 1).trim();
-
-      // Remove quotes if present
-      if (
-        (value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'"))
-      ) {
-        value = value.substring(1, value.length - 1);
-      }
-
-      frontmatter[key] = value;
-    }
-  }
-
-  return { frontmatter, body };
+  const body = entry.body ?? "";
+  return {
+    raw: body,
+    frontmatter: entry.data,
+    body,
+  };
 }
 
 /**
@@ -109,12 +67,14 @@ function parseMDX(content: string): {
 export async function aepExistsInEdition(
   aepId: string,
   edition: Edition,
+  docs?: AepDocEntry[],
 ): Promise<boolean> {
   if (!/^\d+$/.test(aepId)) {
     return false;
   }
-  const filePath = path.join(getEditionDir(edition), `${aepId}.mdx`);
-  return fs.existsSync(filePath);
+  const allDocs = await loadDocs(docs);
+  const entryId = getEntryId(aepId, edition);
+  return allDocs.some((doc) => doc.id === entryId && doc.data.isAEP);
 }
 
 /**
@@ -123,16 +83,16 @@ export async function aepExistsInEdition(
 export async function getAEPEditions(
   aepId: string,
   allEditions: Edition[],
+  docs?: AepDocEntry[],
 ): Promise<Edition[]> {
-  const availableEditions: Edition[] = [];
-
-  for (const edition of allEditions) {
-    if (await aepExistsInEdition(aepId, edition)) {
-      availableEditions.push(edition);
-    }
+  if (!/^\d+$/.test(aepId)) {
+    return [];
   }
-
-  return availableEditions;
+  const allDocs = await loadDocs(docs);
+  const docIds = new Set(allDocs.filter((d) => d.data.isAEP).map((d) => d.id));
+  return allEditions.filter((edition) =>
+    docIds.has(getEntryId(aepId, edition)),
+  );
 }
 
 /**
@@ -140,20 +100,25 @@ export async function getAEPEditions(
  */
 export async function getAllComparableAEPIds(
   allEditions: Edition[],
+  docs?: AepDocEntry[],
 ): Promise<string[]> {
+  const allDocs = await loadDocs(docs);
+  const docIds = new Set(allDocs.filter((d) => d.data.isAEP).map((d) => d.id));
   const editionCounts = new Map<string, number>();
 
-  for (const edition of allEditions) {
-    const dir = getEditionDir(edition);
-    if (!fs.existsSync(dir)) continue;
+  for (const doc of allDocs) {
+    if (!doc.data.isAEP) continue;
+    const aepId = doc.data.aepId ?? String(doc.data.id ?? "");
+    if (!/^\d+$/.test(aepId)) continue;
+    if (editionCounts.has(aepId)) continue;
 
-    for (const entry of fs.readdirSync(dir)) {
-      const match = entry.match(/^(\d+)\.mdx$/);
-      if (match) {
-        const aepId = match[1];
-        editionCounts.set(aepId, (editionCounts.get(aepId) ?? 0) + 1);
+    let count = 0;
+    for (const edition of allEditions) {
+      if (docIds.has(getEntryId(aepId, edition))) {
+        count++;
       }
     }
+    editionCounts.set(aepId, count);
   }
 
   return Array.from(editionCounts.entries())

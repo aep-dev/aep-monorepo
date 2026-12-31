@@ -2,58 +2,43 @@
 
 ## Overview
 
-The AEP Site Generator takes in all of our documentation from multiple
-repositories and generates the AEP website.
+The AEP Site Generator builds [aep.dev](https://aep.dev) directly from the AEP
+specification, linter, and component repositories using
+[Astro](https://astro.build) and [Starlight](https://starlight.astro.build).
 
-The site generator is made of multiple parts:
+Content is loaded in memory through an Astro 5 Content Layer loader
+(`src/content/loader.ts`) and transformed via a Remark plugin
+(`src/plugins/remark-aep.ts`), with no pre-build file-generation step into
+`src/` or `public/`.
 
-- A CI workflow
-- A generator script that reads the various repos + converts their
-  documentation to formats supported by Starlight
-- A (very standard) [Starlight](https://starlight.astro.build) website.
+## Architecture
 
-## Generator
+- **Content Layer loader (`src/content/loader.ts`)**: Reads AEP editions
+  (configured in `aep-editions.json`), overview pages, blog posts, Protobuf
+  linter rules (`api-linter`), and OpenAPI linter rules directly from their
+  source directories into Starlight's `docs` collection.
+- **Remark & Astro plugins (`src/plugins/`)**:
+  - `remark-aep.ts`: AST-safe rewriting of edition-aware AEP links, RFC-2119
+    keywords, and code fence languages (`graphviz` → `dot`, `ebnf` → plain).
+  - `astro-aep-tabs.js`: Registers synced `<starlight-tabs>` custom elements for
+    Protocol Buffers / OpenAPI examples.
+  - `astro-mermaid.js`: Renders Mermaid diagrams client-side.
+- **Static endpoints (`src/pages/`)**:
+  - `llms.txt.ts`: Emits `/llms.txt` from raw AEP markdown in the collection.
+  - `json-schema/[...path].ts`: Converts `aep-components` YAML schemas into JSON
+    files under `/json-schema/`.
+  - `blog/[asset].ts`: Serves non-markdown blog assets under `/blog/`.
 
-The generator script reads documentation from all of the repos and writes files
-for Starlight to read.
+## Commands
 
-At a high level, the generator script writes out Markdown / MDX (Markdown with
-React added) files to src/content/docs for Starlight to read. It also generates
-various JSON files in generated/ to build the sidebar and other config.
+All commands are run from `site-generator/`:
 
-## 🚀 Starlight Project Structure
-
-```
-.
-├── public/
-├── scripts/
-│   ├── generate.ts
-├── src/
-│   ├── assets/
-│   ├── content/
-│   │   ├── docs/
-│   │   └── config.ts
-│   └── env.d.ts
-├── astro.config.mjs
-├── package.json
-└── tsconfig.json
-```
-
-Starlight looks for `.md` or `.mdx` files in the `src/content/docs/` directory. Each file is exposed as a route based on its file name.
-
-Images can be added to `src/assets/` and embedded in Markdown with a relative link.
-
-Static assets, like favicons, can be placed in the `public/` directory.
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
+| Command                  | Action                                     |
+| :----------------------- | :----------------------------------------- |
+| `npm install`            | Install dependencies                       |
+| `npm run dev`            | Start local dev server at `localhost:4321` |
+| `npm run build`          | Build production static site to `./dist/`  |
+| `npm run preview`        | Preview production build locally           |
+| `npm test`               | Run Jest unit tests                        |
+| `npm run prettier:check` | Verify Prettier formatting                 |
+| `npm run prettier:write` | Format files with Prettier                 |
