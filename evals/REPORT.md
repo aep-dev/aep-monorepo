@@ -56,6 +56,35 @@ Artifacts: [bookstore-triage-agy.md](results/bookstore-triage-agy.md) | [booksto
 | `aepcli` | 1/1 | 100.0% | 41,949 (38,364 / 138,380 / 3,585) | 10 | 12 (0) | 27.8s |
 | `aep-mcp` | 1/1 | 100.0% | 42,269 (38,608 / 143,059 / 3,661) | 18 | 12 (0) | 24.8s |
 
+### 4. `aep-assertions` (AEP Behavioral Precision Stress Test)
+
+Run on `2026-12-31` (`agy` `1.6.7`, fixed harness baseline `17,890` input tokens, `/openapi.json` = `85.4 KB`). Tests AEP-160 CEL filtering, AEP-158 multi-page pagination, AEP-134 merge-patch `null` clearing, AEP-156 singleton resources, AEP-136/AEP-151 async custom-method LRO polling, and AEP-135 `?force=true` cascade delete (including a 10% `trace:zero_http_errors` check).
+Artifacts: [aep-assertions-agy.md](results/aep-assertions-agy.md) | [aep-assertions-agy.json](results/aep-assertions-agy.json)
+
+| Modality | Pass Rate | Accuracy | Total Tokens (In / Cache / Out) | Delta vs. Baseline | Tool Calls | HTTP Calls (Errors) | Latency |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `rest` | 0/1 | 90.0% | 78,301 (71,600 / 189,299 / 6,701) | +53,710 | 9 | 10 (1) | 68.6s |
+| `aepcli` | 0/1 | 43.0% | 104,696 (84,088 / 809,263 / 20,608) | +66,198 | 20 | 12 (1) | 211.4s |
+| `aep-mcp` | 0/1 | 57.0% | 80,187 (59,239 / 434,510 / 20,948) | +41,349 | 34 | 16 (3) | 188.2s |
+
+**Diagnostic findings surfaced by `aep-assertions`:**
+- **`rest` (90.0%)**: Passed every state and protocol check, losing 10% solely on `trace:zero_http_errors` (1 initial 4xx retry on filter syntax).
+- **`aepcli` (43.0%)**: Passed filter, pagination, async `:archive` + `/operations` polling, and `?force=true` cascade delete, but exposed two real gaps: `aep-lib-go`'s `GetAPI` omits `aepbase` singleton resources (`/publishers/{id}/setting`), and CLI flags cannot express explicit JSON `null` to clear a nullable field.
+- **`aep-mcp` (57.0%)**: Passed merge-patch `null` clearing, singleton update, filtering, pagination, and `?force=true` cascade delete, but failed on the async `:archive` LRO custom method (`3` HTTP errors).
+
+### 5. `enterprise-catalog` (25-Resource Scale & Discovery Benchmark)
+
+Run on `2026-12-31` (`agy` `1.6.7`, fixed harness baseline `17,995` input tokens, `/openapi.json` = `591.7 KB`). Seeds 25 resources across 5 business domains while the workflow touches 4 Fulfillment resources (`warehouse`, `inventory-item`, `order`, `shipment`).
+Artifacts: [enterprise-catalog-agy.md](results/enterprise-catalog-agy.md) | [enterprise-catalog-agy.json](results/enterprise-catalog-agy.json)
+
+| Modality | Pass Rate | Accuracy | Total Tokens (In / Cache / Out) | Delta vs. Baseline | Tool Calls | HTTP Calls (Errors) | Latency |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `rest` | 1/1 | 100.0% | 30,710 (27,499 / 61,913 / 3,211) | +9,504 | 3 | 7 (0) | 34.1s |
+| `aepcli` | 1/1 | 100.0% | 39,401 (36,449 / 110,234 / 2,952) | +18,454 | 6 | 8 (0) | 49.1s |
+| `aep-mcp` | 0/1 | 90.0% | 53,213 (47,326 / 204,837 / 5,887) | +29,331 | 17 | 11 (4) | 76.4s |
+
+*(On `enterprise-catalog`, `aep-mcp` completed all state, trace, and output checks, losing 10% solely on `trace:zero_http_errors` with 4 HTTP errors.)*
+
 ---
 
 ## Token Usage Breakdown & Analysis
