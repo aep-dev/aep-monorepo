@@ -2,11 +2,13 @@
   "editions": [
     {
       "name": "aep-2028-preview",
-      "folder": "."
+      "folder": ".",
+      "envVar": "AEP_LOCATION"
     },
     {
       "name": "aep-2026",
-      "folder": "aep-2026"
+      "folder": "aep-2026",
+      "envVar": "AEP_EDITION_2026"
     }
   ]
 }
