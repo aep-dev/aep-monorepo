@@ -6,6 +6,7 @@
 ## Projects
 
 - [aep-e2e-validator](aep-e2e-validator): Runtime end-to-end conformance testing tool for AEP HTTP APIs.
+- [aep-explorer](aep-explorer): Web interface for exploring and interacting with AEP-compliant APIs.
 - [aep-lib-go](aep-lib-go): Shared Go core libraries, common types, OpenAPI parsers, and resource schema representations.
 - [aepbase](aepbase): Backend server that exposes AEP-compliant resources defined at runtime, backed by SQLite.
 - [aep-lib-ts](aep-lib-ts): Shared TypeScript core libraries, case conversion utilities, OpenAPI schemas, and API client helpers.
@@ -53,10 +54,11 @@
 - aep-openapi-linter graft design document: [DESIGN/2026-12-05-aep-openapi-linter-grafting.md](DESIGN/2026-12-05-aep-openapi-linter-grafting.md)
 - aep-mcp-server graft design document: [DESIGN/2026-12-27-aep-mcp-server-grafting.md](DESIGN/2026-12-27-aep-mcp-server-grafting.md)
 - site-generator graft design document: [DESIGN/2026-12-28-site-generator-grafting.md](DESIGN/2026-12-28-site-generator-grafting.md)
+- aep-explorer graft design document: [DESIGN/2026-12-31-aep-explorer-grafting.md](DESIGN/2026-12-31-aep-explorer-grafting.md)
 
 ## License
 
-- The root monorepo, `aep-lib-go`, `aep-lib-ts`, `aep-mcp-server`, `aepcli`, `aepc`, `api-linter`, and `site-generator` are licensed under the [Apache-2.0 License](LICENSE).
+- The root monorepo, `aep-explorer`, `aep-lib-go`, `aep-lib-ts`, `aep-mcp-server`, `aepcli`, `aepc`, `api-linter`, and `site-generator` are licensed under the [Apache-2.0 License](LICENSE).
 - `aep-e2e-validator` is licensed under the [MIT License](aep-e2e-validator/LICENSE).
 - `aep-openapi-linter` is licensed under the [MIT License](aep-openapi-linter/LICENSE).
 - `aepbase` is licensed under the [MIT License](aepbase/LICENSE).

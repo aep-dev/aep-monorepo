@@ -19,6 +19,7 @@ This monorepo utilizes a flat, root-level module structure where each top-level 
 aep-monorepo/
 ├── DESIGN/                       # Architecture and design documents
 ├── aep-e2e-validator/            # End-to-end validator for AEP HTTP APIs
+├── aep-explorer/                 # Web interface for exploring and interacting with AEP APIs
 ├── aep-lib-go/                   # Shared Go core libraries, types, and OpenAPI utilities
 ├── aep-lib-ts/                   # Shared TypeScript core libraries and API client helpers
 ├── aep-mcp-server/               # Model Context Protocol (MCP) server for AEP APIs
@@ -36,6 +37,7 @@ aep-monorepo/
 ```
 
 - [aep-e2e-validator](aep-e2e-validator): Runtime end-to-end conformance testing suite for AEP APIs.
+- [aep-explorer](aep-explorer): Web interface for exploring and interacting with AEP-compliant APIs.
 - [aep-lib-go](aep-lib-go): Common Go library with core types, OpenAPI parsing, and resource schema representations.
 - [aep-lib-ts](aep-lib-ts): Shared TypeScript core libraries and API client helpers.
 - [aep-mcp-server](aep-mcp-server): Model Context Protocol (MCP) server generating MCP resources and tools from AEP-compliant APIs.
