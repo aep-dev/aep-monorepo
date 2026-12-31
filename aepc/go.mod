@@ -5,7 +5,7 @@ go 1.24.0
 require (
 	buf.build/gen/go/aep/api/protocolbuffers/go v1.36.10-20251109183837-26a011a354ee.1
 	cloud.google.com/go/longrunning v0.7.0
-	github.com/aep-dev/aep-monorepo/aep-lib-go v0.0.0-20261231032524-cf03597a2d53
+	github.com/aep-dev/aep-monorepo/aep-lib-go v0.0.0-20261231084012-8160f68220b9
 	github.com/google/cel-go v0.27.0
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.18.0
 	github.com/mattn/go-sqlite3 v1.14.24
