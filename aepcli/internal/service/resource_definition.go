@@ -6,9 +6,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/api"
+	aepcli "github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/cli"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/constants"
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/spf13/cobra"
 )
@@ -23,11 +26,7 @@ func ExecuteResourceCommand(r *api.Resource, args []string) (*http.Request, stri
 	patternElems := r.PatternElems()
 	for i < len(patternElems)-1 {
 		p := patternElems[i]
-		flagName := p[1 : len(p)-1] // extract content between braces
-		// Strip "_id" suffix if present to make flag names cleaner
-		if strings.HasSuffix(flagName, "_id") {
-			flagName = strings.TrimSuffix(flagName, "_id")
-		}
+		flagName := aepcli.ParentFlagName(p)
 		var flagValue string
 		parents = append(parents, &flagValue)
 		c.PersistentFlags().StringVar(&flagValue, flagName, "", fmt.Sprintf("The %v of the resource", flagName))
@@ -150,14 +149,51 @@ func ExecuteResourceCommand(r *api.Resource, args []string) (*http.Request, stri
 	}
 
 	if r.Methods.List != nil {
+		var maxPageSize int
+		var pageToken string
+		var skip int
+		var filter string
+		var orderBy string
 
 		listCmd := &cobra.Command{
 			Use:   "list",
 			Short: fmt.Sprintf("List %v", strings.ToLower(r.Singular)),
 			Run: func(cmd *cobra.Command, args []string) {
-				p := withPrefix("")
+				query := url.Values{}
+				if cmd.Flags().Changed(constants.FIELD_MAX_PAGE_SIZE_NAME) {
+					query.Set(constants.FIELD_MAX_PAGE_SIZE_NAME, strconv.Itoa(maxPageSize))
+				}
+				if cmd.Flags().Changed(constants.FIELD_PAGE_TOKEN_NAME) {
+					query.Set(constants.FIELD_PAGE_TOKEN_NAME, pageToken)
+				}
+				if r.Methods.List.SupportsSkip && cmd.Flags().Changed(constants.FIELD_SKIP_NAME) {
+					query.Set(constants.FIELD_SKIP_NAME, strconv.Itoa(skip))
+				}
+				if r.Methods.List.SupportsFilter && cmd.Flags().Changed(constants.FIELD_FILTER_NAME) {
+					query.Set(constants.FIELD_FILTER_NAME, filter)
+				}
+				if r.Methods.List.SupportsOrderBy && cmd.Flags().Changed(constants.FIELD_ORDER_BY_NAME) {
+					query.Set(constants.FIELD_ORDER_BY_NAME, orderBy)
+				}
+				suffix := ""
+				if encoded := query.Encode(); encoded != "" {
+					suffix = "?" + encoded
+				}
+				p := withPrefix(suffix)
 				req, err = http.NewRequest("GET", p, nil)
 			},
+		}
+
+		listCmd.Flags().IntVar(&maxPageSize, constants.FIELD_MAX_PAGE_SIZE_NAME, 0, "The maximum number of resources to return in a single page")
+		listCmd.Flags().StringVar(&pageToken, constants.FIELD_PAGE_TOKEN_NAME, "", "A page token received from a previous list call")
+		if r.Methods.List.SupportsSkip {
+			listCmd.Flags().IntVar(&skip, constants.FIELD_SKIP_NAME, 0, "The number of resources to skip before returning results")
+		}
+		if r.Methods.List.SupportsFilter {
+			listCmd.Flags().StringVar(&filter, constants.FIELD_FILTER_NAME, "", "Filter expression to restrict returned resources")
+		}
+		if r.Methods.List.SupportsOrderBy {
+			listCmd.Flags().StringVar(&orderBy, constants.FIELD_ORDER_BY_NAME, "", "Comma-separated list of fields to order results by")
 		}
 		c.AddCommand(listCmd)
 	}
@@ -172,7 +208,7 @@ func ExecuteResourceCommand(r *api.Resource, args []string) (*http.Request, stri
 			Run: func(cmd *cobra.Command, args []string) {
 				id := args[0]
 				p := withPrefix(fmt.Sprintf("/%s:%s", id, cm.Name))
-				if cm.Method == "POST" {
+				if aepcli.CustomMethodSupportsBodyFlags(cm.Method) {
 					jsonBody, inner_err := generateJsonPayload(cmd, customArgs)
 					if inner_err != nil {
 						slog.Error(fmt.Sprintf("unable to create json body for custom method: %v", inner_err))
@@ -184,7 +220,7 @@ func ExecuteResourceCommand(r *api.Resource, args []string) (*http.Request, stri
 			},
 		}
 
-		if cm.Method == "POST" {
+		if aepcli.CustomMethodSupportsBodyFlags(cm.Method) {
 			customArgs["data"] = &customDataContent
 			customCmd.Flags().Var(&DataFlag{&customDataContent}, "@data", "Read resource data from JSON file")
 			addSchemaFlags(customCmd, *cm.Request, customArgs)
@@ -222,36 +258,32 @@ func addSchemaFlags(c *cobra.Command, schema openapi.Schema, args map[string]int
 		if prop.ReadOnly {
 			continue
 		}
-		switch prop.Type {
-		case "string":
+		if prop.Type == "array" && prop.Items == nil {
+			return fmt.Errorf("items is required for array type, not found for field %v", name)
+		}
+		switch aepcli.SchemaFieldFlagKind(prop) {
+		case aepcli.FlagString:
 			var value string
 			args[name] = &value
 			c.Flags().StringVar(&value, name, "", description)
-		case "integer":
+		case aepcli.FlagInt:
 			var value int
 			args[name] = &value
 			c.Flags().IntVar(&value, name, 0, description)
-		case "number":
+		case aepcli.FlagFloat:
 			var value float64
 			args[name] = &value
 			c.Flags().Float64Var(&value, name, 0, description)
-		case "boolean":
+		case aepcli.FlagBool:
 			var value bool
 			args[name] = &value
 			c.Flags().BoolVar(&value, name, false, description)
-		case "array":
-			if prop.Items == nil {
-				return fmt.Errorf("items is required for array type, not found for field %v", name)
-			}
+		case aepcli.FlagArray:
 			var value []interface{}
 			args[name] = &value
 			c.Flags().Var(&ArrayFlag{&value, prop.Items.Type}, name, description)
-		case "object":
-			var parsedValue map[string]interface{}
-			args[name] = &parsedValue
-			c.Flags().Var(&JSONFlag{&parsedValue}, name, description)
 		default:
-			var parsedValue map[string]interface{}
+			var parsedValue interface{}
 			args[name] = &parsedValue
 			c.Flags().Var(&JSONFlag{&parsedValue}, name, description)
 		}

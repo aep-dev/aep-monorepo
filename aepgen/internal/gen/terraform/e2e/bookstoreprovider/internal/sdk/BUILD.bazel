@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "sdk",
+    srcs = [
+        "aep_resource_definition.go",
+        "book.go",
+        "client.go",
+        "errors.go",
+        "opt.go",
+        "options.go",
+        "publisher.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/sdk",
+    visibility = ["//aepgen:__subpackages__"],
+    deps = ["//aepgen/internal/gen/terraform/e2e/bookstoreprovider/internal/sdk/internal/runtime"],
+)
+
+filegroup(
+    name = "srcs",
+    srcs = glob(["*.go"]),
+    visibility = ["//aepgen/internal/gen/terraform/e2e/bookstoreprovider:__pkg__"],
+)

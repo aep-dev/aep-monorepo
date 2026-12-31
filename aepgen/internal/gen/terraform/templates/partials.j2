@@ -1,0 +1,62 @@
+{% macro schema_attr(a) %}
+{{ a.Name | quote }}: schema.{{ a.SchemaType }}{
+	MarkdownDescription: {{ a.Description | quote }},
+{% for prop in a.Properties %}
+	{{ prop }},
+{% endfor %}
+{% if a.PlanModifiersExpr %}
+	PlanModifiers: {{ a.PlanModifiersExpr }},
+{% endif %}
+{% if a.ValidatorsExpr %}
+	Validators: {{ a.ValidatorsExpr }},
+{% endif %}
+{% if a.SingleNestedAttrs %}
+	Attributes: map[string]schema.Attribute{
+{% for child in a.SingleNestedAttrs %}
+		{{ schema_attr(child) }}
+{% endfor %}
+	},
+{% endif %}
+{% if a.NestedObjectAttrs %}
+	NestedObject: schema.NestedAttributeObject{
+		Attributes: map[string]schema.Attribute{
+{% for child in a.NestedObjectAttrs %}
+			{{ schema_attr(child) }}
+{% endfor %}
+		},
+	},
+{% endif %}
+},
+{% endmacro %}
+{% macro path_hydration(h) %}
+{% if h.IsMultiPattern %}
+{% if h.CollectionSegment %}
+	if p := extractParentFromPath({{ h.TargetVar }}.Path.ValueString(), {{ h.CollectionSegment | quote }}); p != "" {
+		{{ h.TargetVar }}.Parent = types.StringValue(p)
+	}
+{% endif %}
+	if idVal := extractIDFromPath({{ h.TargetVar }}.Path.ValueString()); idVal != "" {
+		{{ h.TargetVar }}.ID = types.StringValue(idVal)
+	}
+{% else %}
+{% if h.Segments %}
+	if params, ok := parsePatternParams({{ h.TargetVar }}.Path.ValueString(), []string{ {%- for s in h.Segments %}{% if not loop.first %}, {% endif %}{{ s | quote }}{% endfor -%} }); ok {
+{% for p in h.ParentParams %}
+		if v, found := params[{{ p.SnakeName | quote }}]; found {
+			{{ h.TargetVar }}.{{ p.TFFieldName }} = types.StringValue(v)
+		}
+{% endfor %}
+{% if h.IDParamSnake %}
+		if v, found := params[{{ h.IDParamSnake | quote }}]; found {
+			{{ h.TargetVar }}.ID = types.StringValue(v)
+		}
+{% endif %}
+	}
+{% endif %}
+	if {{ h.TargetVar }}.ID.IsNull() || {{ h.TargetVar }}.ID.IsUnknown() || {{ h.TargetVar }}.ID.ValueString() == "" {
+		if idVal := extractIDFromPath({{ h.TargetVar }}.Path.ValueString()); idVal != "" {
+			{{ h.TargetVar }}.ID = types.StringValue(idVal)
+		}
+	}
+{% endif %}
+{% endmacro %}

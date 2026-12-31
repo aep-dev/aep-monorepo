@@ -1,0 +1,35 @@
+{
+  "name": "agreeable-atmosphere",
+  "type": "module",
+  "version": "0.0.1",
+  "scripts": {
+    "dev": "astro dev",
+    "start": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "prettier:check": "prettier --check .",
+    "prettier:write": "prettier --write ."
+  },
+  "dependencies": {
+    "@astrojs/check": "^0.9.4",
+    "@astrojs/starlight": "^0.34.0",
+    "@astrojs/starlight-tailwind": "^4.0.1",
+    "@tailwindcss/vite": "^4.1.4",
+    "astro": "^5.7.3",
+    "js-yaml": "^4.1.0",
+    "mermaid": "^11.12.3",
+    "starlight-blog": "^0.24.0",
+    "tailwindcss": "^4.1.4",
+    "unist-util-visit": "^5.1.0"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.2.0",
+    "@types/jest": "^30.0.0",
+    "jest": "^30.2.0",
+    "prettier": "^3.6.2",
+    "ts-jest": "^29.4.5",
+    "typescript": "^5.5.4"
+  }
+}

@@ -1,0 +1,25 @@
+/** @type {import('jest').Config} */
+export default {
+  preset: "ts-jest/presets/default-esm",
+  testEnvironment: "node",
+  extensionsToTreatAsEsm: [".ts"],
+  moduleNameMapper: {
+    "^astro:content$": "<rootDir>/test/__mocks__/astro-content.ts",
+    "^(\\.{1,2}/.*)\\.js$": "$1",
+  },
+  transform: {
+    "^.+\\.tsx?$": [
+      "ts-jest",
+      {
+        useESM: true,
+      },
+    ],
+  },
+  testMatch: ["**/test/**/*.test.ts"],
+  collectCoverageFrom: [
+    "src/**/*.{ts,tsx}",
+    "scripts/**/*.ts",
+    "!**/*.d.ts",
+    "!**/node_modules/**",
+  ],
+};

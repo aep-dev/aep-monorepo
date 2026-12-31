@@ -1,0 +1,48 @@
+@layer base, starlight, theme, components, utilities;
+
+@import "@astrojs/starlight-tailwind";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@layer starlight.components {
+  starlight-tabs {
+    display: block;
+  }
+
+  starlight-tabs .tablist-wrapper {
+    overflow-x: auto;
+  }
+
+  starlight-tabs [role="tablist"] {
+    display: flex;
+    list-style: none;
+    border-bottom: 2px solid var(--sl-color-gray-5);
+    padding: 0;
+  }
+
+  starlight-tabs .tab {
+    margin-bottom: -2px;
+  }
+
+  starlight-tabs .tab > [role="tab"] {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 1.25rem;
+    text-decoration: none;
+    border-bottom: 2px solid var(--sl-color-gray-5);
+    color: var(--sl-color-gray-3);
+    outline-offset: var(--sl-outline-offset-inside);
+    overflow-wrap: initial;
+  }
+
+  starlight-tabs .tab [role="tab"][aria-selected="true"] {
+    color: var(--sl-color-white);
+    border-color: var(--sl-color-text-accent);
+    font-weight: 600;
+  }
+
+  starlight-tabs .tablist-wrapper ~ [role="tabpanel"] {
+    margin-top: 1rem;
+  }
+}

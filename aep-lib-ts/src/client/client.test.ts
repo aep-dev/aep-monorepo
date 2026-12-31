@@ -142,6 +142,48 @@ describe("Client", () => {
         client.update({}, baseUrl, "/publishers/my-pub/books/1", body),
       ).resolves.not.toThrow();
     });
+
+    it("should preserve null fields in PATCH for RFC 7396 merge-patch", async () => {
+      const body = {
+        description: null,
+        price: "2",
+      };
+
+      nock(baseUrl)
+        .patch("/publishers/my-pub/books/1", {
+          description: null,
+          price: "2",
+        })
+        .reply(200, { path: "/publishers/my-pub/books/1", price: "2" });
+
+      const result = await client.update(
+        {},
+        baseUrl,
+        "/publishers/my-pub/books/1",
+        body,
+      );
+      expect(result.price).toBe("2");
+    });
+  });
+
+  describe("apply", () => {
+    it("should apply a resource with PUT", async () => {
+      const body = {
+        price: "3",
+      };
+
+      nock(baseUrl)
+        .put("/publishers/my-pub/books/1", { price: "3" })
+        .reply(200, { path: "/publishers/my-pub/books/1", price: "3" });
+
+      const result = await client.apply(
+        {},
+        baseUrl,
+        "/publishers/my-pub/books/1",
+        body,
+      );
+      expect(result.price).toBe("3");
+    });
   });
 
   describe("list", () => {
@@ -180,6 +222,37 @@ describe("Client", () => {
       expect(result).toHaveLength(1);
       expect(result[0].path).toBe("/publishers/my-pub/books/1");
       expect(result[0].price).toBe("2");
+    });
+  });
+
+  describe("logging callbacks", () => {
+    it("should pass AxiosRequestConfig and AxiosResponse to logging functions", async () => {
+      const loggedRequests: Array<{ method?: string; url?: string }> = [];
+      const loggedResponses: Array<{ status?: number; data: unknown }> = [];
+
+      const loggingClient = new Client(
+        axios.create(),
+        { "X-Test": "1" },
+        (_ctx, req) => {
+          loggedRequests.push({ method: req.method, url: req.url });
+        },
+        (_ctx, resp) => {
+          loggedResponses.push({ status: resp.status, data: resp.data });
+        },
+      );
+
+      nock(baseUrl)
+        .get("/publishers/my-pub/books/1")
+        .reply(200, { path: "/publishers/my-pub/books/1" });
+
+      await loggingClient.get({}, baseUrl, "/publishers/my-pub/books/1");
+
+      expect(loggedRequests).toEqual([
+        { method: "GET", url: `${baseUrl}/publishers/my-pub/books/1` },
+      ]);
+      expect(loggedResponses).toEqual([
+        { status: 200, data: { path: "/publishers/my-pub/books/1" } },
+      ]);
     });
   });
 });

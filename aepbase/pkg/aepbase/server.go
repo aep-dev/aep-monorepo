@@ -40,6 +40,13 @@ type ServerOptions struct {
 	// superuser is created on first run. This option is intentionally
 	// library-only — it is not registered as a CLI flag. Off by default.
 	EnableUsers bool
+	// OpenAPI specifies a local file path or HTTP(S) URL of an AEP-compliant
+	// OpenAPI spec (JSON or YAML) to boot resources from on startup. Existing
+	// persisted resources in the database are preserved, making restarts idempotent.
+	OpenAPI string
+	// OpenAPIPathPrefix is an optional path prefix to strip from paths in the
+	// OpenAPI spec (for example, "/v1" or "/cloud/v2").
+	OpenAPIPathPrefix string
 	// Middlewares are user-registered http handlers that run on every request,
 	// in registration order (first is outermost). They run after CORS preflight
 	// handling and, when EnableUsers is set, after the built-in auth middleware
@@ -83,6 +90,9 @@ func (o *ServerOptions) RegisterFlags() {
 	flag.IntVar(&o.Port, "port", o.Port, "port to listen on")
 	flag.StringVar(&o.DataDir, "data-dir", o.DataDir, "directory for database files")
 	flag.StringVar(&o.DBFile, "db", o.DBFile, "database file name")
+	flag.BoolVar(&o.InMemory, "in-memory", o.InMemory, "use an in-memory SQLite database instead of persisting to disk")
+	flag.StringVar(&o.OpenAPI, "openapi", o.OpenAPI, "path or URL to an AEP-compliant OpenAPI spec (JSON or YAML) to boot resources from")
+	flag.StringVar(&o.OpenAPIPathPrefix, "openapi-path-prefix", o.OpenAPIPathPrefix, "optional path prefix to strip from paths in the OpenAPI spec (e.g. /v1)")
 	flag.StringVar(&o.corsRaw, "cors-allowed-origins", "", "comma-separated list of allowed CORS origins, replacing the default (https://ui.aep.dev)")
 	flag.BoolVar(&o.DisableCORS, "disable-cors", false, "disable CORS entirely (no Access-Control-* headers)")
 	flag.BoolVar(&o.ExportResources, "export-resources", false, "output the OpenAPI spec for user-defined resources only (excludes built-in endpoints) and exit")
@@ -152,6 +162,14 @@ func Run(opts ServerOptions) error {
 			return fmt.Errorf("failed to restore resource %q: %v", def.Singular, err)
 		}
 		log.Printf("restored resource: %s (%s)", def.Singular, def.Plural)
+	}
+
+	// Boot resources from an AEP-compliant OpenAPI spec if provided.
+	if opts.OpenAPI != "" {
+		if err := state.LoadOpenAPI(opts.OpenAPI, opts.OpenAPIPathPrefix); err != nil {
+			return fmt.Errorf("failed to load OpenAPI spec: %v", err)
+		}
+		log.Printf("loaded resources from OpenAPI spec: %s", opts.OpenAPI)
 	}
 
 	// If --export-resources is set, output the filtered OpenAPI spec and exit.

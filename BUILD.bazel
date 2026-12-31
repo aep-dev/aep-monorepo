@@ -8,8 +8,10 @@ package(default_visibility = ["//visibility:public"])
 # gazelle:exclude api-linter/example
 # gazelle:exclude aepc/example/terraform
 # gazelle:exclude aep-lib-ts
+# gazelle:exclude aep-mcp-server
 # gazelle:exclude aep-openapi-linter
 # gazelle:exclude aepbase/website
+# gazelle:exclude site-generator
 gazelle(name = "gazelle")
 
 gazelle(

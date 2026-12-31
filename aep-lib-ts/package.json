@@ -1,6 +1,6 @@
 {
   "name": "@aep_dev/aep-lib-ts",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "Utility libraries for AEP TypeScript-based tools including case conversion, OpenAPI utilities, and API clients",
   "keywords": [
     "aep",
@@ -9,13 +9,17 @@
     "case-conversion",
     "api-client"
   ],
-  "homepage": "https://github.com/aep-dev/aep-lib-ts#readme",
+  "homepage": "https://github.com/aep-dev/aep-monorepo/tree/main/aep-lib-ts#readme",
   "bugs": {
-    "url": "https://github.com/aep-dev/aep-lib-ts/issues"
+    "url": "https://github.com/aep-dev/aep-monorepo/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aep-dev/aep-lib-ts.git"
+    "url": "https://github.com/aep-dev/aep-monorepo",
+    "directory": "aep-lib-ts"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "license": "Apache-2.0",
   "author": "AEP Team",

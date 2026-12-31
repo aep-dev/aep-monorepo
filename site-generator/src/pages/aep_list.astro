@@ -1,0 +1,25 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import FullAepList from "../components/AepList/FullAepList.astro";
+import { getLatestEditionName } from "../utils/site-structure";
+import { getSiteStructure } from "../utils/site-structure-loader";
+
+const siteStructure = await getSiteStructure();
+
+const latestEditionName = getLatestEditionName(siteStructure);
+if (!latestEditionName) {
+  throw new Error("No latest edition found in site structure");
+}
+
+const edition = siteStructure.aeps.editions[latestEditionName];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "AEPs",
+    tableOfContents: { minHeadingLevel: 1 },
+  }}
+  headings={[]}
+>
+  <FullAepList edition={edition} />
+</StarlightPage>

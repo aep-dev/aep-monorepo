@@ -1,0 +1,35 @@
+---
+import type { GetStaticPaths } from "astro";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import FullAepList from "../../components/AepList/FullAepList.astro";
+import { getSiteStructure } from "../../utils/site-structure-loader";
+
+export const getStaticPaths = (async () => {
+  const siteStructure = await getSiteStructure();
+
+  return Object.keys(siteStructure.aeps.editions)
+    .filter((editionName) => {
+      const edition = siteStructure.aeps.editions[editionName];
+      return edition.folder !== ".";
+    })
+    .map((editionName) => {
+      const edition = siteStructure.aeps.editions[editionName];
+      return {
+        params: { edition: edition.folder! },
+        props: { edition },
+      };
+    });
+}) satisfies GetStaticPaths;
+
+const { edition } = Astro.props;
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "AEPs",
+    tableOfContents: { minHeadingLevel: 1 },
+  }}
+  headings={[]}
+>
+  <FullAepList edition={edition} />
+</StarlightPage>

@@ -1,8 +1,24 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "openapi",
-    srcs = ["openapi.go"],
+    srcs = [
+        "helpers.go",
+        "openapi.go",
+    ],
     importpath = "github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi",
     visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "openapi_test",
+    srcs = [
+        "helpers_test.go",
+        "openapi_test.go",
+    ],
+    embed = [":openapi"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
 )
