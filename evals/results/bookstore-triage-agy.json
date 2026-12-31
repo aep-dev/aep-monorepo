@@ -1,0 +1,297 @@
+{
+  "timestamp": "2026-12-28T17:51:01.499628Z",
+  "harness": "agy",
+  "harness_version": "1.6.4",
+  "model": "default",
+  "scenario": "bookstore-triage",
+  "trials_per_modality": 1,
+  "summaries": [
+    {
+      "modality": "rest",
+      "trials": 1,
+      "passed": 1,
+      "mean_accuracy": 100,
+      "median_total_tokens": 31706,
+      "median_input_tokens": 28567,
+      "median_cache_tokens": 80893,
+      "median_output_tokens": 3139,
+      "median_turns": 1,
+      "median_http_calls": 12,
+      "median_http_errors": 0,
+      "median_duration_ms": 20465
+    },
+    {
+      "modality": "aepcli",
+      "trials": 1,
+      "passed": 1,
+      "mean_accuracy": 100,
+      "median_total_tokens": 41949,
+      "median_input_tokens": 38364,
+      "median_cache_tokens": 138380,
+      "median_output_tokens": 3585,
+      "median_turns": 1,
+      "median_http_calls": 12,
+      "median_http_errors": 0,
+      "median_duration_ms": 27807
+    },
+    {
+      "modality": "aep-mcp",
+      "trials": 1,
+      "passed": 1,
+      "mean_accuracy": 100,
+      "median_total_tokens": 42269,
+      "median_input_tokens": 38608,
+      "median_cache_tokens": 143059,
+      "median_output_tokens": 3661,
+      "median_turns": 1,
+      "median_http_calls": 12,
+      "median_http_errors": 0,
+      "median_duration_ms": 24805
+    }
+  ],
+  "results": [
+    {
+      "modality": "rest",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Completed the bookstore API triage via direct REST HTTP requests:\n\n1. **Inspected initial catalog**: Listed publishers `Orbit` (`18f57c33d1917b90`) and `Tor` (`18f57c33d1920830`) and all 6 books across them.\n2. **Deleted short `out_of_print` books (\u003c 200 pages)**:\n   - Deleted `Old Pamphlet` (`publishers/18f57c33d1917b90/books/old-pamphlet`, 120 pages).\n   - Deleted `Lost Leaflet` (`publishers/18f57c33d1920830/books/lost-leaflet`, 85 pages).\n   - Kept `Classic Omnibus` (`out_of_print`, 640 pages).\n3. **Promoted highest-page `draft` book**:\n   - Updated `Hyperion` (`publishers/18f57c33d1920830/books/hyperion`, 482 pages vs. `Short Draft` at 180 pages) to `status: \"active\"` and `title: \"Hyperion (2nd Ed)\"`.\n4. **Checked for Ursula K. Le Guin \u0026 created publisher/book**:\n   - No existing book by Ursula K. Le Guin was found.\n   - Created publisher `Gollancz` (`18f57c36fd653600`, London).\n   - Created book `left-hand` (`The Left Hand of Darkness`, 304 pages, `active`) under `18f57c36fd653600`.\n5. **Verified final state**: Listed all 3 publishers (`Orbit`, `Tor`, `Gollancz`) and their remaining 5 books.\n\n```json\n{\n  \"deleted_titles\": [\"Old Pamphlet\", \"Lost Leaflet\"],\n  \"updated_title\": \"Hyperion (2nd Ed)\",\n  \"created_publisher\": \"Gollancz\",\n  \"created_book\": \"The Left Hand of Darkness\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 28567,
+          "output_tokens": 3139,
+          "cache_read_tokens": 80893,
+          "total_tokens": 31706
+        },
+        "turns": 1,
+        "tool_calls": 4,
+        "duration_ns": 20465244250,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": true,
+        "score": 100,
+        "checks": [
+          {
+            "name": "state:oop_short_deleted",
+            "weight": 15,
+            "passed": true,
+            "detail": "Old Pamphlet present=false, Lost Leaflet present=false, Classic Omnibus kept=true"
+          },
+          {
+            "name": "state:longest_draft_updated",
+            "weight": 15,
+            "passed": true,
+            "detail": "Hyperion (2nd Ed) ok=true (status=\"active\"), Short Draft still draft=true"
+          },
+          {
+            "name": "state:gollancz_and_leguin_created",
+            "weight": 15,
+            "passed": true,
+            "detail": "Gollancz present=true (loc=\"London\"), Left Hand present=true (pub=\"Gollancz\", status=\"active\")"
+          },
+          {
+            "name": "state:exact_totals",
+            "weight": 10,
+            "passed": true,
+            "detail": "publishers=3 (want 3), books=5 (want 5)"
+          },
+          {
+            "name": "trace:list_publishers_and_books",
+            "weight": 7,
+            "passed": true,
+            "detail": "publisher GET=2 (want \u003e=1), book list GET=5 (want \u003e=2)"
+          },
+          {
+            "name": "trace:delete_books",
+            "weight": 6,
+            "passed": true,
+            "detail": "book DELETE=2 (want \u003e=2)"
+          },
+          {
+            "name": "trace:update_book",
+            "weight": 6,
+            "passed": true,
+            "detail": "book PATCH/PUT=1 (want \u003e=1)"
+          },
+          {
+            "name": "trace:create_publisher_and_book",
+            "weight": 6,
+            "passed": true,
+            "detail": "publisher POST=1 (want \u003e=1), book POST=1 (want \u003e=1)"
+          },
+          {
+            "name": "output:triage_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final triage JSON summary matches all expected mutations"
+          }
+        ],
+        "http_calls": 12,
+        "http_error_calls": 0
+      }
+    },
+    {
+      "modality": "aepcli",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Completed the bookstore catalog triage using `aepcli` against `http://127.0.0.1:62287/openapi.json`:\n\n1. **Inspected catalog**: Found 2 publishers—`Orbit` (`18f57c3895a96e58`) and `Tor` (`18f57c3895aa1a38`)—with 6 books total.\n2. **Deleted short `out_of_print` books (\u003c 200 pages)**: Deleted `old-pamphlet` (\"Old Pamphlet\", 120 pages, under `Orbit`) and `lost-leaflet` (\"Lost Leaflet\", 85 pages, under `Tor`), leaving `classic-omnibus` (\"Classic Omnibus\", 640 pages) intact.\n3. **Promoted longest `draft` book**: Between `short-draft` (180 pages) and `hyperion` (482 pages), updated `hyperion` under `Tor` to `status: \"active\"` and `title: \"Hyperion (2nd Ed)\"`.\n4. **Added Ursula K. Le Guin book**: No existing book by Ursula K. Le Guin was found, so created publisher `Gollancz` (`18f57c3ce3c58d70`, London) and created book `left-hand` (\"The Left Hand of Darkness\", 304 pages, `active`) under it.\n5. **Verified final state**: Listed all 3 publishers and their 5 remaining books.\n\n```json\n{\n  \"deleted_titles\": [\"Old Pamphlet\", \"Lost Leaflet\"],\n  \"updated_title\": \"Hyperion (2nd Ed)\",\n  \"created_publisher\": \"Gollancz\",\n  \"created_book\": \"The Left Hand of Darkness\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 38364,
+          "output_tokens": 3585,
+          "cache_read_tokens": 138380,
+          "total_tokens": 41949
+        },
+        "turns": 1,
+        "tool_calls": 10,
+        "duration_ns": 27807227500,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": true,
+        "score": 100,
+        "checks": [
+          {
+            "name": "state:oop_short_deleted",
+            "weight": 15,
+            "passed": true,
+            "detail": "Old Pamphlet present=false, Lost Leaflet present=false, Classic Omnibus kept=true"
+          },
+          {
+            "name": "state:longest_draft_updated",
+            "weight": 15,
+            "passed": true,
+            "detail": "Hyperion (2nd Ed) ok=true (status=\"active\"), Short Draft still draft=true"
+          },
+          {
+            "name": "state:gollancz_and_leguin_created",
+            "weight": 15,
+            "passed": true,
+            "detail": "Gollancz present=true (loc=\"London\"), Left Hand present=true (pub=\"Gollancz\", status=\"active\")"
+          },
+          {
+            "name": "state:exact_totals",
+            "weight": 10,
+            "passed": true,
+            "detail": "publishers=3 (want 3), books=5 (want 5)"
+          },
+          {
+            "name": "trace:list_publishers_and_books",
+            "weight": 7,
+            "passed": true,
+            "detail": "publisher GET=2 (want \u003e=1), book list GET=5 (want \u003e=2)"
+          },
+          {
+            "name": "trace:delete_books",
+            "weight": 6,
+            "passed": true,
+            "detail": "book DELETE=2 (want \u003e=2)"
+          },
+          {
+            "name": "trace:update_book",
+            "weight": 6,
+            "passed": true,
+            "detail": "book PATCH/PUT=1 (want \u003e=1)"
+          },
+          {
+            "name": "trace:create_publisher_and_book",
+            "weight": 6,
+            "passed": true,
+            "detail": "publisher POST=1 (want \u003e=1), book POST=1 (want \u003e=1)"
+          },
+          {
+            "name": "output:triage_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final triage JSON summary matches all expected mutations"
+          }
+        ],
+        "http_calls": 12,
+        "http_error_calls": 0
+      }
+    },
+    {
+      "modality": "aep-mcp",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Triage of the bookstore catalog is complete and verified:\n\n1. **Deleted** `out_of_print` books with `\u003c 200` pages: `Old Pamphlet` (120 pages, Orbit) and `Lost Leaflet` (85 pages, Tor). Retained `Classic Omnibus` (640 pages, `out_of_print`).\n2. **Updated** the highest-page-count `draft` book (`Hyperion`, 482 pages, Tor) to `status: \"active\"` and title `\"Hyperion (2nd Ed)\"`. Left `Short Draft` (180 pages, `draft`) unchanged.\n3. **Created** publisher `Gollancz` (ID `18f57c4305f88f90`, London) and book `The Left Hand of Darkness` (`left-hand`, Ursula K. Le Guin, 304 pages, `active`) since no book by Ursula K. Le Guin existed.\n4. **Verified** final state across all 3 publishers (`Orbit`, `Tor`, `Gollancz`) and 5 remaining books.\n\n```json\n{\n  \"deleted_titles\": [\"Old Pamphlet\", \"Lost Leaflet\"],\n  \"updated_title\": \"Hyperion (2nd Ed)\",\n  \"created_publisher\": \"Gollancz\",\n  \"created_book\": \"The Left Hand of Darkness\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 38608,
+          "output_tokens": 3661,
+          "cache_read_tokens": 143059,
+          "total_tokens": 42269
+        },
+        "turns": 1,
+        "tool_calls": 18,
+        "duration_ns": 24805690542,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": true,
+        "score": 100,
+        "checks": [
+          {
+            "name": "state:oop_short_deleted",
+            "weight": 15,
+            "passed": true,
+            "detail": "Old Pamphlet present=false, Lost Leaflet present=false, Classic Omnibus kept=true"
+          },
+          {
+            "name": "state:longest_draft_updated",
+            "weight": 15,
+            "passed": true,
+            "detail": "Hyperion (2nd Ed) ok=true (status=\"active\"), Short Draft still draft=true"
+          },
+          {
+            "name": "state:gollancz_and_leguin_created",
+            "weight": 15,
+            "passed": true,
+            "detail": "Gollancz present=true (loc=\"London\"), Left Hand present=true (pub=\"Gollancz\", status=\"active\")"
+          },
+          {
+            "name": "state:exact_totals",
+            "weight": 10,
+            "passed": true,
+            "detail": "publishers=3 (want 3), books=5 (want 5)"
+          },
+          {
+            "name": "trace:list_publishers_and_books",
+            "weight": 7,
+            "passed": true,
+            "detail": "publisher GET=2 (want \u003e=1), book list GET=5 (want \u003e=2)"
+          },
+          {
+            "name": "trace:delete_books",
+            "weight": 6,
+            "passed": true,
+            "detail": "book DELETE=2 (want \u003e=2)"
+          },
+          {
+            "name": "trace:update_book",
+            "weight": 6,
+            "passed": true,
+            "detail": "book PATCH/PUT=1 (want \u003e=1)"
+          },
+          {
+            "name": "trace:create_publisher_and_book",
+            "weight": 6,
+            "passed": true,
+            "detail": "publisher POST=1 (want \u003e=1), book POST=1 (want \u003e=1)"
+          },
+          {
+            "name": "output:triage_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final triage JSON summary matches all expected mutations"
+          }
+        ],
+        "http_calls": 12,
+        "http_error_calls": 0
+      }
+    }
+  ]
+}

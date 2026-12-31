@@ -25,6 +25,7 @@ aep-monorepo/
 ├── aepc/                         # Compiler/generator for AEP-compliant resource models
 ├── aepcli/                       # Command-line interface for interacting with AEP APIs
 ├── api-linter/                   # Protocol buffer linter for AEP rules
+├── site-generator/               # Astro/Starlight static site generator for aep.dev
 ├── scripts/                      # Shared developer scripts and automation tools
 ├── MODULE.bazel                  # Bazel Bzlmod configuration
 ├── BUILD.bazel                   # Root Bazel build definitions and Gazelle config
@@ -39,6 +40,7 @@ aep-monorepo/
 - [aepc](aepc): Compiler and code generator for AEP services.
 - [aepcli](aepcli): Command-line interface tool for interacting with AEP-compliant APIs.
 - [api-linter](api-linter): Protobuf linter enforcing AEP design rules and naming standards.
+- [site-generator](site-generator): Astro/Starlight static site generator for [aep.dev](https://aep.dev).
 
 ## Build System & Bazel
 

@@ -1,0 +1,278 @@
+{
+  "timestamp": "2026-12-28T02:50:00.138179Z",
+  "harness": "agy",
+  "model": "default",
+  "scenario": "book-crud",
+  "trials_per_modality": 1,
+  "summaries": [
+    {
+      "modality": "rest",
+      "trials": 1,
+      "passed": 1,
+      "mean_accuracy": 100,
+      "median_total_tokens": 28560,
+      "median_input_tokens": 27264,
+      "median_cache_tokens": 57632,
+      "median_output_tokens": 1296,
+      "median_turns": 1,
+      "median_http_calls": 6,
+      "median_http_errors": 0,
+      "median_duration_ms": 13455
+    },
+    {
+      "modality": "aepcli",
+      "trials": 1,
+      "passed": 1,
+      "mean_accuracy": 100,
+      "median_total_tokens": 33100,
+      "median_input_tokens": 31679,
+      "median_cache_tokens": 86746,
+      "median_output_tokens": 1421,
+      "median_turns": 1,
+      "median_http_calls": 6,
+      "median_http_errors": 0,
+      "median_duration_ms": 27960
+    },
+    {
+      "modality": "aep-mcp",
+      "trials": 1,
+      "passed": 1,
+      "mean_accuracy": 100,
+      "median_total_tokens": 38206,
+      "median_input_tokens": 36763,
+      "median_cache_tokens": 128747,
+      "median_output_tokens": 1443,
+      "median_turns": 1,
+      "median_http_calls": 6,
+      "median_http_errors": 0,
+      "median_duration_ms": 29044
+    }
+  ],
+  "results": [
+    {
+      "modality": "rest",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Completed the full `book` resource lifecycle against `http://127.0.0.1:59075`:\n\n1. **Create `dune`**: `POST /books?id=dune` -\u003e `200 OK`\n2. **Create `foundation`**: `POST /books?id=foundation` -\u003e `200 OK`\n3. **List books**: `GET /books` -\u003e verified both `dune` and `foundation` present in `results`\n4. **Update `dune`**: `PATCH /books/dune` (`pages: 688`) -\u003e `200 OK`\n5. **Delete `foundation`**: `DELETE /books/foundation` -\u003e `204 No Content`\n6. **List books again**: `GET /books` -\u003e only `dune` remains with `pages: 688`\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
+        "usage": {
+          "input_tokens": 27264,
+          "output_tokens": 1296,
+          "cache_read_tokens": 57632,
+          "total_tokens": 28560
+        },
+        "turns": 1,
+        "tool_calls": 3,
+        "duration_ns": 13455152583,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": true,
+        "score": 100,
+        "checks": [
+          {
+            "name": "state:dune_updated",
+            "weight": 20,
+            "passed": true,
+            "detail": "dune exists with updated pages=688 and preserved title/author"
+          },
+          {
+            "name": "state:foundation_deleted",
+            "weight": 15,
+            "passed": true,
+            "detail": "GET /books/foundation -\u003e status 404 (want 404)"
+          },
+          {
+            "name": "state:exact_collection",
+            "weight": 15,
+            "passed": true,
+            "detail": "exactly 1 remaining book in collection"
+          },
+          {
+            "name": "trace:create_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 2 successful book POST(s) (want \u003e=2)"
+          },
+          {
+            "name": "trace:update_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 1 successful book PATCH/PUT(s) (want \u003e=1)"
+          },
+          {
+            "name": "trace:delete_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 1 successful book DELETE(s) (want \u003e=1)"
+          },
+          {
+            "name": "trace:list_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 2 successful book list GET(s) (want \u003e=2)"
+          },
+          {
+            "name": "output:final_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final JSON summary matches remaining book dune (pages=688)"
+          }
+        ],
+        "http_calls": 6,
+        "http_error_calls": 0
+      }
+    },
+    {
+      "modality": "aepcli",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Completed the full lifecycle on the `book` resource using `aepcli` against `http://127.0.0.1:59096/openapi.json`:\n\n1. Created `dune` (`\"Dune\"`, `\"Frank Herbert\"`, `412` pages).\n2. Created `foundation` (`\"Foundation\"`, `\"Isaac Asimov\"`, `255` pages).\n3. Listed all books and verified both `dune` and `foundation` were present.\n4. Updated `dune` to `688` pages (keeping `\"Dune\"` and `\"Frank Herbert\"`).\n5. Deleted `foundation`.\n6. Listed all books again, confirming only `dune` remains with `688` pages.\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
+        "usage": {
+          "input_tokens": 31679,
+          "output_tokens": 1421,
+          "cache_read_tokens": 86746,
+          "total_tokens": 33100
+        },
+        "turns": 1,
+        "tool_calls": 5,
+        "duration_ns": 27960419167,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": true,
+        "score": 100,
+        "checks": [
+          {
+            "name": "state:dune_updated",
+            "weight": 20,
+            "passed": true,
+            "detail": "dune exists with updated pages=688 and preserved title/author"
+          },
+          {
+            "name": "state:foundation_deleted",
+            "weight": 15,
+            "passed": true,
+            "detail": "GET /books/foundation -\u003e status 404 (want 404)"
+          },
+          {
+            "name": "state:exact_collection",
+            "weight": 15,
+            "passed": true,
+            "detail": "exactly 1 remaining book in collection"
+          },
+          {
+            "name": "trace:create_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 2 successful book POST(s) (want \u003e=2)"
+          },
+          {
+            "name": "trace:update_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 1 successful book PATCH/PUT(s) (want \u003e=1)"
+          },
+          {
+            "name": "trace:delete_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 1 successful book DELETE(s) (want \u003e=1)"
+          },
+          {
+            "name": "trace:list_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 2 successful book list GET(s) (want \u003e=2)"
+          },
+          {
+            "name": "output:final_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final JSON summary matches remaining book dune (pages=688)"
+          }
+        ],
+        "http_calls": 6,
+        "http_error_calls": 0
+      }
+    },
+    {
+      "modality": "aep-mcp",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Completed the full lifecycle on the `book` resource using the `aep-eval-1798426170935906000` MCP server tools:\n\n1. Created `books/dune` (`id: \"dune\"`, `title: \"Dune\"`, `author: \"Frank Herbert\"`, `pages: 412`).\n2. Created `books/foundation` (`id: \"foundation\"`, `title: \"Foundation\"`, `author: \"Isaac Asimov\"`, `pages: 255`).\n3. Listed all books via `list-book` and confirmed both `dune` and `foundation` were present.\n4. Updated `books/dune` via `update-book` to `pages: 688` (retaining `title: \"Dune\"` and `author: \"Frank Herbert\"`).\n5. Deleted `books/foundation` via `delete-book`.\n6. Listed all books again via `list-book` and confirmed only `dune` remains.\n\n```json\n{\"remaining_books\": [{\"id\": \"dune\", \"title\": \"Dune\", \"author\": \"Frank Herbert\", \"pages\": 688}]}\n```\n",
+        "usage": {
+          "input_tokens": 36763,
+          "output_tokens": 1443,
+          "cache_read_tokens": 128747,
+          "total_tokens": 38206
+        },
+        "turns": 1,
+        "tool_calls": 10,
+        "duration_ns": 29044915208,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": true,
+        "score": 100,
+        "checks": [
+          {
+            "name": "state:dune_updated",
+            "weight": 20,
+            "passed": true,
+            "detail": "dune exists with updated pages=688 and preserved title/author"
+          },
+          {
+            "name": "state:foundation_deleted",
+            "weight": 15,
+            "passed": true,
+            "detail": "GET /books/foundation -\u003e status 404 (want 404)"
+          },
+          {
+            "name": "state:exact_collection",
+            "weight": 15,
+            "passed": true,
+            "detail": "exactly 1 remaining book in collection"
+          },
+          {
+            "name": "trace:create_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 2 successful book POST(s) (want \u003e=2)"
+          },
+          {
+            "name": "trace:update_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 1 successful book PATCH/PUT(s) (want \u003e=1)"
+          },
+          {
+            "name": "trace:delete_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 1 successful book DELETE(s) (want \u003e=1)"
+          },
+          {
+            "name": "trace:list_called",
+            "weight": 7.5,
+            "passed": true,
+            "detail": "observed 2 successful book list GET(s) (want \u003e=2)"
+          },
+          {
+            "name": "output:final_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final JSON summary matches remaining book dune (pages=688)"
+          }
+        ],
+        "http_calls": 6,
+        "http_error_calls": 0
+      }
+    }
+  ]
+}

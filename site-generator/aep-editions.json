@@ -1,0 +1,12 @@
+{
+  "editions": [
+    {
+      "name": "aep-2028-preview",
+      "folder": "."
+    },
+    {
+      "name": "aep-2026",
+      "folder": "aep-2026"
+    }
+  ]
+}
