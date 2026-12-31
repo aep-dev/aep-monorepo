@@ -3,7 +3,11 @@
 // platforms such as Scalar, Mintlify, Redocly, ReadMe, Fern, and Bump.sh.
 package overlay
 
-import "github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
+import (
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/diagnostics"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
+	"github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
+)
 
 // Supported target OpenAPI versions for emitted overlay metadata.
 const (
@@ -74,6 +78,9 @@ type Options struct {
 	// PathPrefix is the optional leading path prefix present on paths in the raw OpenAPI
 	// document (matching loader.Options.PathPrefix when paths are prefixed, e.g. "/v1").
 	PathPrefix string
+	// OpenAPI optionally supplies the parsed *openapi.OpenAPI document so
+	// Generate does not need to unmarshal rawOpenAPIJSON when auto-building Examples.
+	OpenAPI *openapi.OpenAPI
 	// DisableBadges suppresses x-badges and OAS 3.2 kind:badge tag generation.
 	DisableBadges bool
 	// DisableDescriptions suppresses appended AEP Markdown behavioral callouts on operations and fields.
@@ -100,7 +107,7 @@ type Result struct {
 	// Overlay.Actions is empty (OpenAPI Overlay 1.0.0 requires actions minItems: 1).
 	OverlayYAML []byte
 	// Diagnostics reports any warnings or errors encountered while extracting examples.
-	Diagnostics []examples.Diagnostic
+	Diagnostics []diagnostics.Diagnostic
 }
 
 // HasActions reports whether the generated overlay contains at least one action.

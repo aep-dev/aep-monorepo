@@ -8,13 +8,14 @@ import (
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
 )
 
-// CurlRenderer renders OperationExamples as cURL shell commands.
+// CurlRenderer renders OperationExamples as copy-pasteable shell cURL commands.
 type CurlRenderer struct{}
 
 func (CurlRenderer) Name() string { return "curl" }
 
-// RenderSnippet translates ex into a ready-to-run cURL command.
-func (CurlRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, _ SnippetOptions) (*Snippet, error) {
+// RenderSnippet translates ex into a cURL snippet with server URL, auth header
+// placeholders, query args, headers, and formatted JSON body.
+func (CurlRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, opts SnippetOptions) (*Snippet, error) {
 	if spec == nil || ex == nil {
 		return nil, nil
 	}
@@ -23,16 +24,16 @@ func (CurlRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, _ Snip
 	if baseURL == "" {
 		baseURL = "https://api.example.com"
 	}
-
-	resolvedPath := substitutePath(ex)
-	fullURL := baseURL + resolvedPath
+	relPath := buildConcreteURLPath(ex)
+	fullURL := baseURL + relPath
 
 	if len(ex.QueryArgs) > 0 {
 		q := url.Values{}
 		for _, qa := range ex.QueryArgs {
-			if qa.Value != nil {
-				q.Set(qa.Name, scalarToString(qa.Value))
+			if qa.Value == nil || qa.Value.Kind == ValueNull {
+				continue
 			}
+			q.Add(qa.Name, scalarToQueryString(qa.Value))
 		}
 		if encoded := q.Encode(); encoded != "" {
 			fullURL += "?" + encoded
@@ -42,19 +43,21 @@ func (CurlRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, _ Snip
 	method := strings.ToUpper(ex.HTTPMethod)
 	var lines []string
 	if method == "GET" {
-		lines = append(lines, fmt.Sprintf("curl %q", fullURL))
+		lines = append(lines, fmt.Sprintf("curl %s", shellSingleQuote(fullURL)))
 	} else {
-		lines = append(lines, fmt.Sprintf("curl -X %s %q", method, fullURL))
+		lines = append(lines, fmt.Sprintf("curl -X %s %s", method, shellSingleQuote(fullURL)))
 	}
 
-	// Include primary auth scheme hint when declared.
+	// Auth header placeholder from primary auth scheme (double quotes intentionally
+	// allow env-var placeholders like $TOKEN / $API_KEY to expand in the user's shell).
 	if len(spec.AuthSchemes) > 0 {
-		switch spec.AuthSchemes[0].Kind {
+		auth := spec.AuthSchemes[0]
+		switch auth.Kind {
 		case model.AuthKindBearer, model.AuthKindOAuth2, model.AuthKindOIDC:
 			lines = append(lines, `  -H "Authorization: Bearer $TOKEN"`)
 		case model.AuthKindAPIKey:
-			if strings.EqualFold(spec.AuthSchemes[0].In, "header") && spec.AuthSchemes[0].ParamName != "" {
-				lines = append(lines, fmt.Sprintf(`  -H "%s: $API_KEY"`, spec.AuthSchemes[0].ParamName))
+			if strings.EqualFold(auth.In, "header") && auth.ParamName != "" {
+				lines = append(lines, fmt.Sprintf(`  -H "%s: $API_KEY"`, escapeDoubleQuotedShell(auth.ParamName)))
 			}
 		case model.AuthKindBasic:
 			lines = append(lines, `  -u "$USERNAME:$PASSWORD"`)
@@ -62,7 +65,7 @@ func (CurlRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, _ Snip
 	}
 
 	for _, h := range ex.Headers {
-		lines = append(lines, fmt.Sprintf("  -H %q", h.Name+": "+h.Value))
+		lines = append(lines, fmt.Sprintf("  -H %s", shellSingleQuote(h.Name+": "+h.Value)))
 	}
 
 	if ex.RequestBody != nil {
@@ -70,30 +73,32 @@ func (CurlRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, _ Snip
 		if ct == "" {
 			ct = "application/json"
 		}
-		lines = append(lines, fmt.Sprintf(`  -H "Content-Type: %s"`, ct))
+		lines = append(lines, fmt.Sprintf("  -H %s", shellSingleQuote("Content-Type: "+ct)))
 		bodyJSON, err := ex.RequestBody.MarshalPrettyJSON()
 		if err != nil {
-			return nil, fmt.Errorf("marshaling cURL body for %s %s: %w", ex.HTTPMethod, ex.PathKey, err)
+			return nil, fmt.Errorf("marshaling cURL request body: %w", err)
 		}
-		lines = append(lines, fmt.Sprintf("  -d '%s'", strings.ReplaceAll(bodyJSON, "'", `'\''`)))
+		lines = append(lines, fmt.Sprintf("  -d %s", shellSingleQuote(bodyJSON)))
 	}
 
-	var sb strings.Builder
+	var b strings.Builder
 	for i, line := range lines {
-		sb.WriteString(line)
+		b.WriteString(line)
 		if i < len(lines)-1 {
-			sb.WriteString(" \\\n")
+			b.WriteString(" \\\n")
 		}
 	}
 
 	return &Snippet{
 		Lang:   "shell",
 		Label:  "cURL",
-		Source: sb.String(),
+		Source: b.String(),
 	}, nil
 }
 
-func substitutePath(ex *OperationExample) string {
+func buildConcreteURLPath(ex *OperationExample) string {
+	// Substitute path placeholders in ex.PathKey with concrete example values so
+	// any PathPrefix (e.g. "/v1") and custom method ":action" suffix are preserved.
 	p := ex.PathKey
 	for _, pa := range ex.ParentArgs {
 		p = strings.ReplaceAll(p, "{"+pa.Param.RawName+"}", url.PathEscape(pa.Value))
@@ -101,13 +106,13 @@ func substitutePath(ex *OperationExample) string {
 	if ex.Pattern.IDParam != nil && ex.ResourceID != "" {
 		p = strings.ReplaceAll(p, "{"+ex.Pattern.IDParam.RawName+"}", url.PathEscape(ex.ResourceID))
 	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
 	return p
 }
 
-func scalarToString(v *Value) string {
-	if v == nil {
-		return ""
-	}
+func scalarToQueryString(v *Value) string {
 	switch v.Kind {
 	case ValueString:
 		return v.StringVal
@@ -125,4 +130,9 @@ func scalarToString(v *Value) string {
 	default:
 		return ""
 	}
+}
+
+func escapeDoubleQuotedShell(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`, "`", "\\`")
+	return r.Replace(s)
 }

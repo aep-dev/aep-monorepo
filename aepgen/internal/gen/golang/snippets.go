@@ -34,9 +34,13 @@ func (Generator) RenderSnippet(spec *model.Spec, ex *examples.OperationExample, 
 		pkgName:     pkgName,
 		modulePath:  modulePath,
 		typesByName: make(map[string]*model.NamedType, len(spec.Types)),
+		resByPascal: make(map[string]*model.Resource, len(spec.Resources)),
 	}
 	for _, nt := range spec.Types {
 		r.typesByName[nt.Name] = nt
+	}
+	for _, res := range spec.Resources {
+		r.resByPascal[res.PascalSingular] = res
 	}
 
 	callCode, err := r.renderCall(ex)
@@ -72,14 +76,25 @@ type goSnippetRenderer struct {
 	pkgName     string
 	modulePath  string
 	typesByName map[string]*model.NamedType
+	resByPascal map[string]*model.Resource
 	needsJSON   bool
 	needsFmt    bool
 	needsLog    bool
 }
 
+func safeGoVarName(name, pkgName string) string {
+	v := model.GoSafeIdent(name)
+	switch v {
+	case "", "ctx", "client", "op", "err", "log", "fmt", "json", "item", pkgName:
+		return "res"
+	}
+	return v
+}
+
 func (r *goSnippetRenderer) renderCall(ex *examples.OperationExample) (string, error) {
 	res := ex.Resource
 	var b bytes.Buffer
+	resVar := safeGoVarName(res.CamelSingular, r.pkgName)
 
 	switch ex.MethodKind {
 	case examples.MethodCreate:
@@ -87,12 +102,12 @@ func (r *goSnippetRenderer) renderCall(ex *examples.OperationExample) (string, e
 		inputExpr := r.renderCreateInput(res, ex.RequestBody)
 		args = append(args, inputExpr)
 		args = append(args, r.renderRequestOptions(ex)...)
-		r.writeCallWithResult(&b, res.CamelSingular, fmt.Sprintf("client.%s.Create(%s)", res.PascalPlural, strings.Join(args, ", ")), ex.IsLongRunning, true)
+		r.writeCallWithResult(&b, resVar, fmt.Sprintf("client.%s.Create(%s)", res.PascalPlural, strings.Join(args, ", ")), ex.IsLongRunning, true)
 
 	case examples.MethodGet:
 		args := []string{"ctx", fmt.Sprintf("%q", ex.ResourcePath)}
 		args = append(args, r.renderRequestOptions(ex)...)
-		r.writeCallWithResult(&b, res.CamelSingular, fmt.Sprintf("client.%s.Get(%s)", res.PascalPlural, strings.Join(args, ", ")), false, true)
+		r.writeCallWithResult(&b, resVar, fmt.Sprintf("client.%s.Get(%s)", res.PascalPlural, strings.Join(args, ", ")), false, true)
 
 	case examples.MethodList:
 		args := r.collectionCallArgs(ex)
@@ -108,12 +123,12 @@ func (r *goSnippetRenderer) renderCall(ex *examples.OperationExample) (string, e
 	case examples.MethodUpdate:
 		args := []string{"ctx", fmt.Sprintf("%q", ex.ResourcePath), r.renderUpdateInput(res, ex.RequestBody)}
 		args = append(args, r.renderRequestOptions(ex)...)
-		r.writeCallWithResult(&b, res.CamelSingular, fmt.Sprintf("client.%s.Update(%s)", res.PascalPlural, strings.Join(args, ", ")), ex.IsLongRunning, true)
+		r.writeCallWithResult(&b, resVar, fmt.Sprintf("client.%s.Update(%s)", res.PascalPlural, strings.Join(args, ", ")), ex.IsLongRunning, true)
 
 	case examples.MethodApply:
 		args := []string{"ctx", fmt.Sprintf("%q", ex.ResourcePath), r.renderCreateInput(res, ex.RequestBody)}
 		args = append(args, r.renderRequestOptions(ex)...)
-		r.writeCallWithResult(&b, res.CamelSingular, fmt.Sprintf("client.%s.Apply(%s)", res.PascalPlural, strings.Join(args, ", ")), ex.IsLongRunning, true)
+		r.writeCallWithResult(&b, resVar, fmt.Sprintf("client.%s.Apply(%s)", res.PascalPlural, strings.Join(args, ", ")), ex.IsLongRunning, true)
 
 	case examples.MethodDelete:
 		args := []string{"ctx", fmt.Sprintf("%q", ex.ResourcePath)}
@@ -187,9 +202,7 @@ func (r *goSnippetRenderer) writeCallWithResult(b *bytes.Buffer, varName, callEx
 func (r *goSnippetRenderer) collectionCallArgs(ex *examples.OperationExample) []string {
 	args := []string{"ctx"}
 	if ex.Resource.IsMultiPattern {
-		if ex.ParentPath != "" {
-			args = append(args, fmt.Sprintf("%q", ex.ParentPath))
-		}
+		args = append(args, fmt.Sprintf("%q", ex.ParentPath))
 		return args
 	}
 	for _, pa := range ex.ParentArgs {
@@ -310,8 +323,12 @@ func (r *goSnippetRenderer) renderValue(v *examples.Value, t *model.TypeRef, for
 		if len(v.Elements) == 0 {
 			return "[]" + elemExpr + "{}"
 		}
+		nillableElem := isGoNillableSliceElem(elemType)
 		items := make([]string, 0, len(v.Elements))
 		for _, el := range v.Elements {
+			if (el == nil || el.Kind == examples.ValueNull) && !nillableElem {
+				continue
+			}
 			items = append(items, r.renderValue(el, elemType, true))
 		}
 		return "[]" + elemExpr + "{" + strings.Join(items, ", ") + "}"
@@ -324,8 +341,12 @@ func (r *goSnippetRenderer) renderValue(v *examples.Value, t *model.TypeRef, for
 		if len(v.Entries) == 0 {
 			return "map[string]" + elemExpr + "{}"
 		}
+		nillableElem := isGoNillableSliceElem(elemType)
 		parts := make([]string, 0, len(v.Entries))
 		for _, entry := range v.Entries {
+			if (entry.Value == nil || entry.Value.Kind == examples.ValueNull) && !nillableElem {
+				continue
+			}
 			parts = append(parts, fmt.Sprintf("%q: %s", entry.Key, r.renderValue(entry.Value, elemType, true)))
 		}
 		return "map[string]" + elemExpr + "{" + strings.Join(parts, ", ") + "}"
@@ -342,6 +363,8 @@ func (r *goSnippetRenderer) renderValue(v *examples.Value, t *model.TypeRef, for
 			var fieldNames map[string]string
 			if nt, ok := r.typesByName[t.RefName]; ok && nt.Kind == model.NamedTypeObject {
 				fieldNames = computeGoFieldNames(nt.Fields)
+			} else if refRes, ok := r.resByPascal[t.RefName]; ok {
+				fieldNames = computeGoFieldNames(refRes.ReadFields)
 			}
 			parts := make([]string, 0, len(v.Fields))
 			for _, fv := range v.Fields {
@@ -350,9 +373,11 @@ func (r *goSnippetRenderer) renderValue(v *examples.Value, t *model.TypeRef, for
 				}
 				goName := fv.Field.PascalName
 				if fieldNames != nil {
-					if mapped, ok := fieldNames[fv.Field.JSONName]; ok {
-						goName = mapped
+					mapped, ok := fieldNames[fv.Field.JSONName]
+					if !ok {
+						continue
 					}
+					goName = mapped
 				}
 				valExpr := r.renderValue(fv.Value, fv.Field.Type, false)
 				parts = append(parts, fmt.Sprintf("%s: %s", goName, valExpr))
@@ -367,6 +392,20 @@ func (r *goSnippetRenderer) renderValue(v *examples.Value, t *model.TypeRef, for
 		return fmt.Sprintf("json.RawMessage(%q)", string(v.RawJSON))
 	default:
 		return "nil"
+	}
+}
+
+// isGoNillableSliceElem reports whether the Go element type used inside a slice
+// or map (where objects are emitted by value, not pointer) accepts a `nil` literal.
+func isGoNillableSliceElem(t *model.TypeRef) bool {
+	if t == nil || t.IsFreeFormJSON {
+		return true
+	}
+	switch t.Kind {
+	case model.TypeAny, model.TypeUnion, model.TypeArray, model.TypeMap:
+		return true
+	default:
+		return false
 	}
 }
 

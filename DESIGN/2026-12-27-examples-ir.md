@@ -16,16 +16,19 @@ The same Example IR powers **both**:
 ```text
 OpenAPI 3.x (components.schemas.<r>.examples / .example + optional operation examples)
                        │
+                       ▼
+           aep-lib-go/pkg/openapi (*openapi.OpenAPI, Example/Examples)
+                       │
           ┌────────────┴────────────┐
           ▼                         ▼
-   Raw OpenAPI AST         *api.API ──► *model.Spec
+   *openapi.OpenAPI        *api.API ──► *model.Spec
           │                         │
           └────────────┬────────────┘
                        ▼
-     aepgen/internal/examples.Build(spec, rawOpenAPIJSON, opts)
+     aepgen/internal/examples.Build(spec, doc, opts)
                        │
                        ▼
-        *examples.Catalog  (Typed Value AST + OperationExample[] + Diagnostics[])
+        *examples.Catalog  (Typed Value AST + OperationExample[] + diagnostics.Diagnostic[])
                        │
        ┌───────────────┼───────────────┬───────────────┬──────────┐
        ▼               ▼               ▼               ▼          ▼
@@ -46,12 +49,14 @@ SnippetRenderer SnippetRenderer  SnippetRenderer   Renderer    Renderer
 
 ---
 
-## 2. Package Dependency Graph
+## 2. Package Dependency Graph & Shared `aep-lib-go` Primitives
 
-`aepgen/internal/examples` sits directly above `aepgen/internal/model` (zero dependency on `gen` or `overlay`), avoiding circular imports so both target generators and the overlay engine can share it cleanly:
+Shared OpenAPI example/traversal primitives (`aep-lib-go/pkg/openapi`), structured diagnostics (`aep-lib-go/pkg/diagnostics`), and CLI gating/flag rules (`aep-lib-go/pkg/cli`) live in `aep-lib-go` so `aepgen`, `aepcli`, and other tools reuse a single source of truth instead of duplicating logic per generator or tool.
+
+`aepgen/internal/examples` sits directly above `aep-lib-go` and `aepgen/internal/model` (zero dependency on `gen` or `overlay`), avoiding circular imports so both target generators and the overlay engine can share it cleanly:
 
 ```text
-model ──► examples ──► gen (gen.Options.Examples) ──► gen/golang, gen/terraform ──► docs/overlay
+aep-lib-go (openapi, diagnostics, cli) ──► model ──► examples ──► gen (gen.Options.Examples) ──► gen/golang, gen/terraform ──► docs/overlay
 ```
 
 ---
@@ -89,9 +94,9 @@ One canonical, language-agnostic invocation per OpenAPI operation:
 
 `*examples.Catalog` exposes two views over the same `*OperationExample` list:
 - `ForOperation(pathKey, httpMethod string) *OperationExample` (used by `docs/overlay`).
-- `ForResource(singular string) *ResourceExamples` (gives `.Create`, `.Get`, `.List`, `.Update`, `.Apply`, `.Delete`, `.Custom(name)`, `.PrimaryResourcePath` — used by SDK/Terraform doc renderers).
+- `ForResource(singular string) *ResourceExamples` (gives `.Create`, `.Get`, `.List`, `.Update`, `.Apply`, `.Delete`, `.Custom[name]`, `.PrimaryResourcePath` — used by SDK/Terraform doc renderers).
 - `FirstExample(kinds ...MethodKind) *OperationExample` (used for README Quickstarts).
-- `Diagnostics []Diagnostic` — structured warnings/errors for missing resource examples, invalid `path` patterns, or field type mismatches. Never fabricates dummy `"string"` / `0` placeholders; `--strict` fails CI when diagnostics are present.
+- `Diagnostics []diagnostics.Diagnostic` — shared `aep-lib-go/pkg/diagnostics` warnings/errors for missing resource examples, invalid `path` patterns, or field type mismatches. Never fabricates dummy `"string"` / `0` placeholders; `--strict` fails CI when diagnostics are present.
 
 ---
 

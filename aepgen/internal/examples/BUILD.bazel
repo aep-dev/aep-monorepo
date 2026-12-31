@@ -10,7 +10,12 @@ go_library(
     ],
     importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/examples",
     visibility = ["//aepgen:__subpackages__"],
-    deps = ["//aepgen/internal/model"],
+    deps = [
+        "//aep-lib-go/pkg/cli",
+        "//aep-lib-go/pkg/diagnostics",
+        "//aep-lib-go/pkg/openapi",
+        "//aepgen/internal/model",
+    ],
 )
 
 go_test(
@@ -18,6 +23,8 @@ go_test(
     srcs = ["examples_test.go"],
     deps = [
         ":examples",
+        "//aep-lib-go/pkg/diagnostics",
+        "//aep-lib-go/pkg/openapi",
         "//aepgen/internal/loader",
         "//aepgen/internal/model",
         "@com_github_ghodss_yaml//:yaml",

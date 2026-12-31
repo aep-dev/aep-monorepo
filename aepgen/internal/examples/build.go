@@ -1,53 +1,50 @@
 package examples
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"strings"
 
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/diagnostics"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
 )
 
 // BuildOptions configures Example IR extraction and projection.
 type BuildOptions struct {
-	// PathPrefix is the optional leading path prefix present on paths in the raw
+	// PathPrefix is the optional leading path prefix present on paths in the
 	// OpenAPI document (e.g. "/v1"). Normalized automatically.
 	PathPrefix string
 }
 
-// Build extracts human-authored examples from rawOpenAPIJSON, validates and
-// binds them against spec (*model.Spec), and projects them into deterministic
-// OperationExamples for every matching OpenAPI operation.
+// Build extracts human-authored examples from doc (*openapi.OpenAPI), validates
+// and binds them against spec (*model.Spec), and projects them into
+// deterministic OperationExamples for every matching OpenAPI operation.
 //
 // Build never fabricates dummy values when human-authored examples are absent;
 // missing or invalid examples are reported in Catalog.Diagnostics.
-func Build(spec *model.Spec, rawOpenAPIJSON []byte, opts BuildOptions) (*Catalog, error) {
+func Build(spec *model.Spec, doc *openapi.OpenAPI, opts BuildOptions) (*Catalog, error) {
 	if spec == nil {
 		return nil, fmt.Errorf("spec must not be nil")
 	}
-	if len(bytes.TrimSpace(rawOpenAPIJSON)) == 0 {
-		return nil, fmt.Errorf("raw OpenAPI JSON must not be empty")
-	}
-
-	rawVal, err := decodeJSONValue(rawOpenAPIJSON)
-	if err != nil {
-		return nil, fmt.Errorf("parsing raw OpenAPI JSON: %w", err)
-	}
-	rawDoc, ok := rawVal.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("expected JSON object at OpenAPI root")
+	if doc == nil {
+		return nil, fmt.Errorf("OpenAPI document must not be nil")
 	}
 
 	b := &builder{
 		spec:        spec,
-		rawDoc:      rawDoc,
-		pathPrefix:  normalizePathPrefix(opts.PathPrefix),
+		doc:         doc,
+		pathPrefix:  openapi.NormalizePathPrefix(opts.PathPrefix),
 		typesByName: make(map[string]*model.NamedType, len(spec.Types)),
 		resByPascal: make(map[string]*model.Resource, len(spec.Resources)),
-		catalog:     &Catalog{Spec: spec, byOp: make(map[string]*OperationExample), byResource: make(map[string]*ResourceExamples)},
+		catalog: &Catalog{
+			Spec:       spec,
+			byOp:       make(map[string]*OperationExample),
+			byResource: make(map[string]*ResourceExamples),
+		},
 	}
 	for _, nt := range spec.Types {
 		b.typesByName[nt.Name] = nt
@@ -57,15 +54,17 @@ func Build(spec *model.Spec, rawOpenAPIJSON []byte, opts BuildOptions) (*Catalog
 	}
 
 	b.run()
+	b.catalog.Diagnostics = b.diags.Diagnostics()
 	return b.catalog, nil
 }
 
 type builder struct {
 	spec        *model.Spec
-	rawDoc      map[string]any
+	doc         *openapi.OpenAPI
 	pathPrefix  string
 	typesByName map[string]*model.NamedType
 	resByPascal map[string]*model.Resource
+	diags       diagnostics.Collector
 	catalog     *Catalog
 }
 
@@ -80,17 +79,35 @@ type parsedResourceExample struct {
 }
 
 func (b *builder) run() {
-	pathsObj, _ := b.rawDoc["paths"].(map[string]any)
-	schemasObj := b.rawSchemas()
+	resources := make([]*model.Resource, len(b.spec.Resources))
+	copy(resources, b.spec.Resources)
+	sort.Slice(resources, func(i, j int) bool {
+		return resources[i].Singular < resources[j].Singular
+	})
 
-	for _, r := range b.spec.Resources {
+	for _, r := range resources {
 		if r.IsOperation {
 			continue
 		}
-		_, rawSchema := findResourceSchema(schemasObj, r)
-		rawExamples := extractSchemaExamples(rawSchema, schemasObj, nil)
+		_, rawSchema := b.doc.FindResourceSchema(r.Singular, r.PascalSingular, r.SnakeSingular)
+		rawMsgs := b.doc.ExtractSchemaExamples(rawSchema)
+		var rawExamples []map[string]any
+		for _, msg := range rawMsgs {
+			val, err := openapi.DecodeJSONValue(msg)
+			if err != nil {
+				continue
+			}
+			if m, ok := val.(map[string]any); ok {
+				rawExamples = append(rawExamples, m)
+			}
+		}
 		if len(rawExamples) == 0 {
-			b.addDiagnostic(SeverityWarning, r.Singular, "", fmt.Sprintf("resource %q has no human-authored OpenAPI example (add components.schemas.<schema>.examples)", r.Singular))
+			b.diags.Add(
+				diagnostics.SeverityWarning,
+				r.Singular,
+				"",
+				fmt.Sprintf("resource %q has no human-authored OpenAPI example (add components.schemas.<schema>.examples)", r.Singular),
+			)
 			continue
 		}
 
@@ -105,242 +122,281 @@ func (b *builder) run() {
 			continue
 		}
 
-		primary := valid[0]
+		// Group valid examples by pattern template so multi-pattern resources
+		// project OperationExamples for every covered pattern while keeping
+		// valid[0]'s pattern group as the primary group on ResourceExamples.
+		grouped := make(map[string][]parsedResourceExample)
+		for _, ve := range valid {
+			grouped[ve.pattern.Template] = append(grouped[ve.pattern.Template], ve)
+		}
+		primaryTemplate := valid[0].pattern.Template
+		var templates []string
+		for tmpl := range grouped {
+			if tmpl != primaryTemplate {
+				templates = append(templates, tmpl)
+			}
+		}
+		sort.Strings(templates)
+		orderedTemplates := append([]string{primaryTemplate}, templates...)
+
 		resGroup := &ResourceExamples{
 			Resource:            r,
-			PrimaryResourcePath: primary.resourcePath,
+			PrimaryResourcePath: valid[0].resourcePath,
 			Custom:              make(map[string]*OperationExample),
 		}
 		b.catalog.byResource[r.Singular] = resGroup
 
-		pat := primary.pattern
-		collPath := b.fullPath(pat.CollectionTemplate)
-		resPath := b.fullPath(pat.Template)
-
-		// Pre-bind canonical Read and Create views for primary example.
-		primaryRead := b.bindFieldList(r.Singular, r.ReadFields, primary.raw)
-		primaryCreate := b.bindFieldList(r.Singular, r.CreateFields, primary.raw)
-
-		// 1. List (GET collection)
-		if r.Methods.List != nil && collPath != "" {
-			if rawOp := lookupRawOperation(pathsObj, collPath, "get"); rawOp != nil {
-				items := make([]*Value, 0, len(valid))
-				for _, ve := range valid {
-					items = append(items, b.bindFieldList(r.Singular, r.ReadFields, ve.raw))
-				}
-				listResp := buildListResponseValue(r.Methods.List, items)
-				ex := &OperationExample{
-					PathKey:        collPath,
-					HTTPMethod:     "get",
-					MethodKind:     MethodList,
-					Resource:       r,
-					Pattern:        pat,
-					ParentPath:     primary.parentPath,
-					ParentArgs:     clonePathArgs(primary.parentArgs),
-					ResponseBody:   listResp,
-					ResponseStatus: detectSuccessStatus(rawOp, "200"),
-				}
-				b.recordOperation(ex, resGroup)
-			}
+		for idx, tmpl := range orderedTemplates {
+			b.projectPatternGroup(r, grouped[tmpl], valid, resGroup, idx == 0)
 		}
+	}
+}
 
-		// 2. Create (POST collection)
-		if r.Methods.Create != nil && collPath != "" {
-			if rawOp := lookupRawOperation(pathsObj, collPath, "post"); rawOp != nil {
-				var queryArgs []QueryArg
-				if r.Methods.Create.SupportsUserSettableID && primary.resourceID != "" {
-					queryArgs = append(queryArgs, QueryArg{
-						Name:  "id",
-						Value: &Value{Kind: ValueString, Type: &model.TypeRef{Kind: model.TypeString}, StringVal: primary.resourceID},
-					})
-				}
-				var respBody *Value
-				if !r.Methods.Create.IsLongRunning {
-					respBody = primaryRead
-				}
-				ex := &OperationExample{
-					PathKey:        collPath,
-					HTTPMethod:     "post",
-					MethodKind:     MethodCreate,
-					Resource:       r,
-					Pattern:        pat,
-					ResourcePath:   primary.resourcePath,
-					ParentPath:     primary.parentPath,
-					ParentArgs:     clonePathArgs(primary.parentArgs),
-					ResourceID:     primary.resourceID,
-					QueryArgs:      queryArgs,
-					ContentType:    detectRequestContentType(rawOp, "application/json"),
-					RequestBody:    primaryCreate,
-					FullResource:   primaryCreate,
-					ResponseBody:   respBody,
-					ResponseStatus: detectSuccessStatus(rawOp, "201"),
-					IsLongRunning:  r.Methods.Create.IsLongRunning,
-				}
-				b.recordOperation(ex, resGroup)
-			}
-		}
+func (b *builder) projectPatternGroup(
+	r *model.Resource,
+	group []parsedResourceExample,
+	allValid []parsedResourceExample,
+	resGroup *ResourceExamples,
+	isPrimaryGroup bool,
+) {
+	primary := group[0]
+	pat := primary.pattern
+	collPath := b.fullPath(pat.CollectionTemplate)
+	resPath := b.fullPath(pat.Template)
 
-		// 3. Get (GET resource)
-		if r.Methods.Get != nil && resPath != "" {
-			if rawOp := lookupRawOperation(pathsObj, resPath, "get"); rawOp != nil {
-				ex := &OperationExample{
-					PathKey:        resPath,
-					HTTPMethod:     "get",
-					MethodKind:     MethodGet,
-					Resource:       r,
-					Pattern:        pat,
-					ResourcePath:   primary.resourcePath,
-					ParentPath:     primary.parentPath,
-					ParentArgs:     clonePathArgs(primary.parentArgs),
-					ResourceID:     primary.resourceID,
-					ResponseBody:   primaryRead,
-					ResponseStatus: detectSuccessStatus(rawOp, "200"),
-				}
-				b.recordOperation(ex, resGroup)
-			}
-		}
+	primaryRead := b.bindFieldList(r.Singular, r.ReadFields, primary.raw)
+	primaryCreate := b.bindFieldList(r.Singular, r.CreateFields, primary.raw)
 
-		// 4. Update (PATCH resource)
-		if r.Methods.Update != nil && resPath != "" {
-			if rawOp := lookupRawOperation(pathsObj, resPath, "patch"); rawOp != nil {
-				patchBody, updatedFull, updatedRead := b.buildUpdateExample(r, rawOp, valid, primaryCreate, primaryRead)
-				var headers []HeaderArg
-				if r.Methods.Update.SupportsIfMatch && primary.etag != "" {
-					headers = append(headers, HeaderArg{Name: "If-Match", Value: primary.etag})
+	// 1. List (GET collection)
+	if r.Methods.List != nil && collPath != "" {
+		if op := b.doc.GetOperation(collPath, "get"); op != nil {
+			seenPaths := make(map[string]bool, len(allValid))
+			items := make([]*Value, 0, len(allValid))
+			for _, ve := range allValid {
+				if ve.pattern.CollectionTemplate != pat.CollectionTemplate || ve.parentPath != primary.parentPath {
+					continue
 				}
-				var respBody *Value
-				if !r.Methods.Update.IsLongRunning {
-					respBody = updatedRead
+				if seenPaths[ve.resourcePath] {
+					continue
 				}
-				ex := &OperationExample{
-					PathKey:        resPath,
-					HTTPMethod:     "patch",
-					MethodKind:     MethodUpdate,
-					Resource:       r,
-					Pattern:        pat,
-					ResourcePath:   primary.resourcePath,
-					ParentPath:     primary.parentPath,
-					ParentArgs:     clonePathArgs(primary.parentArgs),
-					ResourceID:     primary.resourceID,
-					Headers:        headers,
-					ContentType:    detectRequestContentType(rawOp, "application/merge-patch+json"),
-					RequestBody:    patchBody,
-					FullResource:   updatedFull,
-					ResponseBody:   respBody,
-					ResponseStatus: detectSuccessStatus(rawOp, "200"),
-					IsLongRunning:  r.Methods.Update.IsLongRunning,
-				}
-				b.recordOperation(ex, resGroup)
+				seenPaths[ve.resourcePath] = true
+				items = append(items, b.bindFieldList(r.Singular, r.ReadFields, ve.raw))
 			}
-		}
-
-		// 5. Apply (PUT resource)
-		if r.Methods.Apply != nil && resPath != "" {
-			if rawOp := lookupRawOperation(pathsObj, resPath, "put"); rawOp != nil {
-				var headers []HeaderArg
-				if r.Methods.Apply.SupportsIfMatch && primary.etag != "" {
-					headers = append(headers, HeaderArg{Name: "If-Match", Value: primary.etag})
-				}
-				var respBody *Value
-				if !r.Methods.Apply.IsLongRunning {
-					respBody = primaryRead
-				}
-				ex := &OperationExample{
-					PathKey:        resPath,
-					HTTPMethod:     "put",
-					MethodKind:     MethodApply,
-					Resource:       r,
-					Pattern:        pat,
-					ResourcePath:   primary.resourcePath,
-					ParentPath:     primary.parentPath,
-					ParentArgs:     clonePathArgs(primary.parentArgs),
-					ResourceID:     primary.resourceID,
-					Headers:        headers,
-					ContentType:    detectRequestContentType(rawOp, "application/json"),
-					RequestBody:    primaryCreate,
-					FullResource:   primaryCreate,
-					ResponseBody:   respBody,
-					ResponseStatus: detectSuccessStatus(rawOp, "200"),
-					IsLongRunning:  r.Methods.Apply.IsLongRunning,
-				}
-				b.recordOperation(ex, resGroup)
-			}
-		}
-
-		// 6. Delete (DELETE resource)
-		if r.Methods.Delete != nil && resPath != "" {
-			if rawOp := lookupRawOperation(pathsObj, resPath, "delete"); rawOp != nil {
-				var headers []HeaderArg
-				if r.Methods.Delete.SupportsIfMatch && primary.etag != "" {
-					headers = append(headers, HeaderArg{Name: "If-Match", Value: primary.etag})
-				}
-				ex := &OperationExample{
-					PathKey:        resPath,
-					HTTPMethod:     "delete",
-					MethodKind:     MethodDelete,
-					Resource:       r,
-					Pattern:        pat,
-					ResourcePath:   primary.resourcePath,
-					ParentPath:     primary.parentPath,
-					ParentArgs:     clonePathArgs(primary.parentArgs),
-					ResourceID:     primary.resourceID,
-					Headers:        headers,
-					ResponseStatus: detectSuccessStatus(rawOp, "204"),
-					IsLongRunning:  r.Methods.Delete.IsLongRunning,
-				}
-				b.recordOperation(ex, resGroup)
-			}
-		}
-
-		// 7. Custom Methods (:action)
-		for _, cm := range r.CustomMethods {
-			base := resPath
-			if cm.IsCollection {
-				base = collPath
-			}
-			if base == "" {
-				continue
-			}
-			cmPath := base + ":" + cm.Name
-			httpMethod := strings.ToLower(cm.HTTPMethod)
-			rawOp := lookupRawOperation(pathsObj, cmPath, httpMethod)
-			if rawOp == nil {
-				continue
-			}
-
-			var reqBody *Value
-			if cm.RequestType != nil {
-				if rawReqEx := b.extractOperationRequestExample(rawOp, schemasObj, true); rawReqEx != nil {
-					reqBody = b.bindValue(r.Singular, cmPath, rawReqEx, cm.RequestType)
-				}
-			}
-			var contentType string
-			if reqBody != nil || httpMethod == "post" || httpMethod == "put" || httpMethod == "patch" {
-				contentType = detectRequestContentType(rawOp, "application/json")
-			}
-
 			ex := &OperationExample{
-				PathKey:        cmPath,
-				HTTPMethod:     httpMethod,
-				MethodKind:     MethodCustom,
+				PathKey:        collPath,
+				HTTPMethod:     "get",
+				MethodKind:     MethodList,
 				Resource:       r,
-				CustomMethod:   cm,
 				Pattern:        pat,
 				ResourcePath:   primary.resourcePath,
 				ParentPath:     primary.parentPath,
 				ParentArgs:     clonePathArgs(primary.parentArgs),
 				ResourceID:     primary.resourceID,
-				ContentType:    contentType,
-				RequestBody:    reqBody,
-				ResponseStatus: detectSuccessStatus(rawOp, "200"),
-				IsLongRunning:  cm.IsLongRunning,
+				ResponseBody:   buildListResponseValue(r.Methods.List, items),
+				ResponseStatus: b.doc.PreferredSuccessStatus(op, "200"),
 			}
-			b.recordOperation(ex, resGroup)
+			b.recordOperation(ex, resGroup, isPrimaryGroup)
 		}
+	}
+
+	// 2. Create (POST collection)
+	if r.Methods.Create != nil && collPath != "" {
+		if op := b.doc.GetOperation(collPath, "post"); op != nil {
+			var queryArgs []QueryArg
+			if r.Methods.Create.SupportsUserSettableID && primary.resourceID != "" {
+				queryArgs = append(queryArgs, QueryArg{
+					Name:  "id",
+					Value: &Value{Kind: ValueString, StringVal: primary.resourceID},
+				})
+			}
+			var respBody *Value
+			if !r.Methods.Create.IsLongRunning {
+				respBody = primaryRead
+			}
+			ex := &OperationExample{
+				PathKey:        collPath,
+				HTTPMethod:     "post",
+				MethodKind:     MethodCreate,
+				Resource:       r,
+				Pattern:        pat,
+				ResourcePath:   primary.resourcePath,
+				ParentPath:     primary.parentPath,
+				ParentArgs:     clonePathArgs(primary.parentArgs),
+				ResourceID:     primary.resourceID,
+				QueryArgs:      queryArgs,
+				ContentType:    b.doc.PreferredRequestContentType(op, openapi.APPLICATION_JSON),
+				RequestBody:    primaryCreate,
+				FullResource:   primaryCreate,
+				ResponseBody:   respBody,
+				ResponseStatus: b.doc.PreferredSuccessStatus(op, "201"),
+				IsLongRunning:  r.Methods.Create.IsLongRunning,
+			}
+			b.recordOperation(ex, resGroup, isPrimaryGroup)
+		}
+	}
+
+	// 3. Get (GET resource)
+	if r.Methods.Get != nil && resPath != "" {
+		if op := b.doc.GetOperation(resPath, "get"); op != nil {
+			ex := &OperationExample{
+				PathKey:        resPath,
+				HTTPMethod:     "get",
+				MethodKind:     MethodGet,
+				Resource:       r,
+				Pattern:        pat,
+				ResourcePath:   primary.resourcePath,
+				ParentPath:     primary.parentPath,
+				ParentArgs:     clonePathArgs(primary.parentArgs),
+				ResourceID:     primary.resourceID,
+				ResponseBody:   primaryRead,
+				ResponseStatus: b.doc.PreferredSuccessStatus(op, "200"),
+			}
+			b.recordOperation(ex, resGroup, isPrimaryGroup)
+		}
+	}
+
+	// 4. Update (PATCH resource)
+	if r.Methods.Update != nil && resPath != "" {
+		if op := b.doc.GetOperation(resPath, "patch"); op != nil {
+			patchBody, updatedFull, updatedRead := b.buildUpdateExample(r, op, group, primaryCreate, primaryRead)
+			var headers []HeaderArg
+			if r.Methods.Update.SupportsIfMatch && primary.etag != "" {
+				headers = append(headers, HeaderArg{Name: "If-Match", Value: primary.etag})
+			}
+			var respBody *Value
+			if !r.Methods.Update.IsLongRunning {
+				respBody = updatedRead
+			}
+			ex := &OperationExample{
+				PathKey:        resPath,
+				HTTPMethod:     "patch",
+				MethodKind:     MethodUpdate,
+				Resource:       r,
+				Pattern:        pat,
+				ResourcePath:   primary.resourcePath,
+				ParentPath:     primary.parentPath,
+				ParentArgs:     clonePathArgs(primary.parentArgs),
+				ResourceID:     primary.resourceID,
+				Headers:        headers,
+				ContentType:    b.doc.PreferredRequestContentType(op, openapi.JSON_MERGE_PATCH),
+				RequestBody:    patchBody,
+				FullResource:   updatedFull,
+				ResponseBody:   respBody,
+				ResponseStatus: b.doc.PreferredSuccessStatus(op, "200"),
+				IsLongRunning:  r.Methods.Update.IsLongRunning,
+			}
+			b.recordOperation(ex, resGroup, isPrimaryGroup)
+		}
+	}
+
+	// 5. Apply (PUT resource)
+	if r.Methods.Apply != nil && resPath != "" {
+		if op := b.doc.GetOperation(resPath, "put"); op != nil {
+			var headers []HeaderArg
+			if r.Methods.Apply.SupportsIfMatch && primary.etag != "" {
+				headers = append(headers, HeaderArg{Name: "If-Match", Value: primary.etag})
+			}
+			var respBody *Value
+			if !r.Methods.Apply.IsLongRunning {
+				respBody = primaryRead
+			}
+			ex := &OperationExample{
+				PathKey:        resPath,
+				HTTPMethod:     "put",
+				MethodKind:     MethodApply,
+				Resource:       r,
+				Pattern:        pat,
+				ResourcePath:   primary.resourcePath,
+				ParentPath:     primary.parentPath,
+				ParentArgs:     clonePathArgs(primary.parentArgs),
+				ResourceID:     primary.resourceID,
+				Headers:        headers,
+				ContentType:    b.doc.PreferredRequestContentType(op, openapi.APPLICATION_JSON),
+				RequestBody:    primaryCreate,
+				FullResource:   primaryCreate,
+				ResponseBody:   respBody,
+				ResponseStatus: b.doc.PreferredSuccessStatus(op, "200"),
+				IsLongRunning:  r.Methods.Apply.IsLongRunning,
+			}
+			b.recordOperation(ex, resGroup, isPrimaryGroup)
+		}
+	}
+
+	// 6. Delete (DELETE resource)
+	if r.Methods.Delete != nil && resPath != "" {
+		if op := b.doc.GetOperation(resPath, "delete"); op != nil {
+			var headers []HeaderArg
+			if r.Methods.Delete.SupportsIfMatch && primary.etag != "" {
+				headers = append(headers, HeaderArg{Name: "If-Match", Value: primary.etag})
+			}
+			ex := &OperationExample{
+				PathKey:        resPath,
+				HTTPMethod:     "delete",
+				MethodKind:     MethodDelete,
+				Resource:       r,
+				Pattern:        pat,
+				ResourcePath:   primary.resourcePath,
+				ParentPath:     primary.parentPath,
+				ParentArgs:     clonePathArgs(primary.parentArgs),
+				ResourceID:     primary.resourceID,
+				Headers:        headers,
+				ResponseStatus: b.doc.PreferredSuccessStatus(op, "204"),
+				IsLongRunning:  r.Methods.Delete.IsLongRunning,
+			}
+			b.recordOperation(ex, resGroup, isPrimaryGroup)
+		}
+	}
+
+	// 7. Custom Methods (:action)
+	for _, cm := range r.CustomMethods {
+		base := resPath
+		if cm.IsCollection {
+			base = collPath
+		}
+		if base == "" {
+			continue
+		}
+		cmPath := base + ":" + cm.Name
+		httpMethod := strings.ToLower(cm.HTTPMethod)
+		op := b.doc.GetOperation(cmPath, httpMethod)
+		if op == nil {
+			continue
+		}
+
+		var reqBody *Value
+		if cm.RequestType != nil {
+			if rawReqMsg := b.doc.ExtractOperationRequestExample(op, true); len(rawReqMsg) > 0 {
+				if rawReqVal, err := openapi.DecodeJSONValue(rawReqMsg); err == nil {
+					reqBody = b.bindValue(r.Singular, cmPath, rawReqVal, cm.RequestType)
+				}
+			}
+		}
+		var contentType string
+		if reqBody != nil || httpMethod == "post" || httpMethod == "put" || httpMethod == "patch" {
+			contentType = b.doc.PreferredRequestContentType(op, openapi.APPLICATION_JSON)
+		}
+
+		ex := &OperationExample{
+			PathKey:        cmPath,
+			HTTPMethod:     httpMethod,
+			MethodKind:     MethodCustom,
+			Resource:       r,
+			CustomMethod:   cm,
+			Pattern:        pat,
+			ResourcePath:   primary.resourcePath,
+			ParentPath:     primary.parentPath,
+			ParentArgs:     clonePathArgs(primary.parentArgs),
+			ResourceID:     primary.resourceID,
+			ContentType:    contentType,
+			RequestBody:    reqBody,
+			ResponseStatus: b.doc.PreferredSuccessStatus(op, "200"),
+			IsLongRunning:  cm.IsLongRunning,
+		}
+		b.recordOperation(ex, resGroup, isPrimaryGroup)
 	}
 }
 
-func (b *builder) recordOperation(ex *OperationExample, resGroup *ResourceExamples) {
+func (b *builder) recordOperation(ex *OperationExample, resGroup *ResourceExamples, isPrimaryGroup bool) {
 	key := opLookupKey(ex.PathKey, ex.HTTPMethod)
 	if _, exists := b.catalog.byOp[key]; exists {
 		return
@@ -348,6 +404,9 @@ func (b *builder) recordOperation(ex *OperationExample, resGroup *ResourceExampl
 	b.catalog.byOp[key] = ex
 	b.catalog.Operations = append(b.catalog.Operations, ex)
 
+	if !isPrimaryGroup {
+		return
+	}
 	switch ex.MethodKind {
 	case MethodGet:
 		resGroup.Get = ex
@@ -372,7 +431,12 @@ func (b *builder) parseResourceExample(r *model.Resource, rawEx map[string]any, 
 	rawPath, _ := rawEx["path"].(string)
 	rawPath = strings.Trim(strings.TrimSpace(rawPath), "/")
 	if rawPath == "" {
-		b.addDiagnostic(SeverityError, r.Singular, "", fmt.Sprintf("resource %q example[%d] is missing a \"path\" field matching an AEP-122 pattern", r.Singular, idx))
+		b.diags.Add(
+			diagnostics.SeverityError,
+			r.Singular,
+			"",
+			fmt.Sprintf("resource %q example[%d] is missing a \"path\" field matching an AEP-122 pattern", r.Singular, idx),
+		)
 		return parsedResourceExample{}, false
 	}
 
@@ -401,7 +465,12 @@ func (b *builder) parseResourceExample(r *model.Resource, rawEx map[string]any, 
 	for _, p := range patterns {
 		templates = append(templates, p.Template)
 	}
-	b.addDiagnostic(SeverityError, r.Singular, rawPath, fmt.Sprintf("resource %q example[%d] path %q does not match any pattern (%s)", r.Singular, idx, rawPath, strings.Join(templates, ", ")))
+	b.diags.Add(
+		diagnostics.SeverityError,
+		r.Singular,
+		rawPath,
+		fmt.Sprintf("resource %q example[%d] path %q does not match any pattern (%s)", r.Singular, idx, rawPath, strings.Join(templates, ", ")),
+	)
 	return parsedResourceExample{}, false
 }
 
@@ -437,7 +506,6 @@ func matchPattern(pat model.Pattern, resourcePath string) ([]PathArg, string, st
 		}
 	}
 
-	// Derive parent path by dropping the trailing collection + {id} segments (or trailing static segment for singletons).
 	parentPath := ""
 	if pat.ParentTemplate != "" {
 		parentSegCount := len(strings.Split(strings.Trim(pat.ParentTemplate, "/"), "/"))
@@ -450,7 +518,7 @@ func matchPattern(pat model.Pattern, resourcePath string) ([]PathArg, string, st
 
 func (b *builder) buildUpdateExample(
 	r *model.Resource,
-	rawOp map[string]any,
+	op *openapi.Operation,
 	valid []parsedResourceExample,
 	primaryCreate *Value,
 	primaryRead *Value,
@@ -459,23 +527,26 @@ func (b *builder) buildUpdateExample(
 
 	// Priority 1: Explicit operation-level PATCH requestBody example (do not fall
 	// back to the resource schema's own examples, which represent full resources).
-	if opReqEx := b.extractOperationRequestExample(rawOp, b.rawSchemas(), false); opReqEx != nil {
-		if m, ok := opReqEx.(map[string]any); ok {
-			patchBody = b.bindFieldList(r.Singular, r.UpdateFields, m)
-			updatedFull = mergePatchIntoObject(primaryCreate, patchBody)
-			updatedRead = mergePatchIntoObject(primaryRead, patchBody)
-			return patchBody, updatedFull, updatedRead
+	if rawReqMsg := b.doc.ExtractOperationRequestExample(op, false); len(rawReqMsg) > 0 {
+		if opReqVal, err := openapi.DecodeJSONValue(rawReqMsg); err == nil {
+			if m, ok := opReqVal.(map[string]any); ok {
+				patchBody = b.bindFieldList(r.Singular, r.UpdateFields, m)
+				updatedFull = mergePatchIntoValue(primaryCreate, patchBody)
+				updatedRead = mergePatchIntoValue(primaryRead, patchBody)
+				return patchBody, updatedFull, updatedRead
+			}
 		}
 	}
 
-	// Priority 2: Diff two schema examples sharing the same resource path.
+	// Priority 2: Diff two schema examples sharing the same resource path (RFC 7396).
 	for i := 1; i < len(valid); i++ {
 		if valid[i].resourcePath == primary.resourcePath {
-			diffFields := b.computeMergePatchDiff(r, primary.raw, valid[i].raw)
+			diffFields := b.computeMergePatchDiff(r.Singular, "", r.UpdateFields, primary.raw, valid[i].raw)
 			if len(diffFields) > 0 {
 				patchBody = &Value{Kind: ValueObject, Fields: diffFields}
-				updatedFull = mergePatchIntoObject(primaryCreate, patchBody)
-				updatedRead = mergePatchIntoObject(b.bindFieldList(r.Singular, r.ReadFields, valid[i].raw), patchBody)
+				updatedFull = mergePatchIntoValue(primaryCreate, patchBody)
+				afterRead := b.bindFieldList(r.Singular, r.ReadFields, valid[i].raw)
+				updatedRead = mergePatchIntoValue(afterRead, patchBody)
 				return patchBody, updatedFull, updatedRead
 			}
 		}
@@ -485,7 +556,7 @@ func (b *builder) buildUpdateExample(
 	var picked []FieldValue
 	for _, f := range r.UpdateFields {
 		val, exists := primary.raw[f.JSONName]
-		if !exists {
+		if !exists || val == nil {
 			continue
 		}
 		bound := b.bindValue(r.Singular, f.JSONName, val, f.Type)
@@ -504,42 +575,171 @@ func (b *builder) buildUpdateExample(
 	return patchBody, primaryCreate, primaryRead
 }
 
-func (b *builder) computeMergePatchDiff(r *model.Resource, before, after map[string]any) []FieldValue {
+func (b *builder) computeMergePatchDiff(
+	resourceName, prefix string,
+	fields []*model.Field,
+	before, after map[string]any,
+) []FieldValue {
 	var out []FieldValue
-	for _, f := range r.UpdateFields {
+	for _, f := range fields {
 		beforeVal, inBefore := before[f.JSONName]
 		afterVal, inAfter := after[f.JSONName]
+		beforePresent := inBefore && beforeVal != nil
+		afterPresent := inAfter && afterVal != nil
+
+		fieldPath := f.JSONName
+		if prefix != "" {
+			fieldPath = prefix + "." + f.JSONName
+		}
+
 		switch {
-		case !inBefore && !inAfter:
+		case !beforePresent && !afterPresent:
 			continue
-		case inBefore && (!inAfter || afterVal == nil):
-			// Field removed or explicitly set to null -> RFC 7396 null clear.
+		case beforePresent && !afterPresent:
+			// Non-nil field removed or explicitly set to null -> RFC 7396 null clear.
 			out = append(out, FieldValue{
 				Field: f,
 				Value: &Value{Kind: ValueNull, Type: f.Type},
 			})
-		case !inBefore && inAfter:
-			if bound := b.bindValue(r.Singular, f.JSONName, afterVal, f.Type); bound != nil {
+		case !beforePresent && afterPresent:
+			if bound := b.bindValue(resourceName, fieldPath, afterVal, f.Type); bound != nil {
 				out = append(out, FieldValue{Field: f, Value: bound})
 			}
 		default:
-			if !reflect.DeepEqual(beforeVal, afterVal) {
-				if bound := b.bindValue(r.Singular, f.JSONName, afterVal, f.Type); bound != nil {
-					out = append(out, FieldValue{Field: f, Value: bound})
+			if reflect.DeepEqual(beforeVal, afterVal) {
+				continue
+			}
+			// RFC 7396 recursive diff for nested objects and maps.
+			if bm, ok1 := beforeVal.(map[string]any); ok1 {
+				if am, ok2 := afterVal.(map[string]any); ok2 {
+					if nested := b.diffNestedMapOrObject(resourceName, fieldPath, f.Type, bm, am); nested != nil {
+						out = append(out, FieldValue{Field: f, Value: nested})
+						continue
+					}
 				}
+			}
+			if bound := b.bindValue(resourceName, fieldPath, afterVal, f.Type); bound != nil {
+				out = append(out, FieldValue{Field: f, Value: bound})
 			}
 		}
 	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Field.JSONName < out[j].Field.JSONName
+	})
 	return out
 }
 
-func mergePatchIntoObject(base, patch *Value) *Value {
-	if base == nil {
-		return patch
+func (b *builder) diffNestedMapOrObject(
+	resourceName, fieldPath string,
+	t *model.TypeRef,
+	before, after map[string]any,
+) *Value {
+	if t == nil {
+		return nil
 	}
-	if patch == nil || patch.Kind != ValueObject {
+	switch t.Kind {
+	case model.TypeObject:
+		nestedFields := b.objectFieldsForType(t)
+		if len(nestedFields) == 0 {
+			return nil
+		}
+		diff := b.computeMergePatchDiff(resourceName, fieldPath, nestedFields, before, after)
+		if len(diff) == 0 {
+			return nil
+		}
+		return &Value{Kind: ValueObject, Type: t, Fields: diff}
+	case model.TypeMap:
+		allKeys := make(map[string]struct{}, len(before)+len(after))
+		for k := range before {
+			allKeys[k] = struct{}{}
+		}
+		for k := range after {
+			allKeys[k] = struct{}{}
+		}
+		keys := make([]string, 0, len(allKeys))
+		for k := range allKeys {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+
+		var entries []MapEntry
+		for _, k := range keys {
+			bv, inB := before[k]
+			av, inA := after[k]
+			bPres := inB && bv != nil
+			aPres := inA && av != nil
+			subPath := fieldPath + "." + k
+			switch {
+			case !bPres && !aPres:
+				continue
+			case bPres && !aPres:
+				entries = append(entries, MapEntry{Key: k, Value: &Value{Kind: ValueNull, Type: t.Elem}})
+			case !bPres && aPres:
+				if bound := b.bindValue(resourceName, subPath, av, t.Elem); bound != nil {
+					entries = append(entries, MapEntry{Key: k, Value: bound})
+				}
+			default:
+				if reflect.DeepEqual(bv, av) {
+					continue
+				}
+				if bm, ok1 := bv.(map[string]any); ok1 {
+					if am, ok2 := av.(map[string]any); ok2 {
+						if nested := b.diffNestedMapOrObject(resourceName, subPath, t.Elem, bm, am); nested != nil {
+							entries = append(entries, MapEntry{Key: k, Value: nested})
+							continue
+						}
+					}
+				}
+				if bound := b.bindValue(resourceName, subPath, av, t.Elem); bound != nil {
+					entries = append(entries, MapEntry{Key: k, Value: bound})
+				}
+			}
+		}
+		if len(entries) == 0 {
+			return nil
+		}
+		return &Value{Kind: ValueMap, Type: t, Entries: entries}
+	default:
+		return nil
+	}
+}
+
+func (b *builder) objectFieldsForType(t *model.TypeRef) []*model.Field {
+	if t == nil {
+		return nil
+	}
+	if nt, ok := b.typesByName[t.RefName]; ok && nt.Kind == model.NamedTypeObject {
+		return nt.Fields
+	}
+	if refRes, ok := b.resByPascal[t.RefName]; ok {
+		return refRes.ReadFields
+	}
+	return nil
+}
+
+// mergePatchIntoValue applies RFC 7396 Merge Patch recursively across nested
+// ValueObject and ValueMap nodes, removing null-cleared keys while preserving
+// untouched sibling fields.
+func mergePatchIntoValue(base, patch *Value) *Value {
+	if patch == nil {
 		return base
 	}
+	if patch.Kind == ValueNull {
+		return nil
+	}
+	if base == nil {
+		return stripNullsFromValue(patch)
+	}
+	if base.Kind == ValueObject && patch.Kind == ValueObject {
+		return mergePatchIntoObject(base, patch)
+	}
+	if base.Kind == ValueMap && patch.Kind == ValueMap {
+		return mergePatchIntoMap(base, patch)
+	}
+	return stripNullsFromValue(patch)
+}
+
+func mergePatchIntoObject(base, patch *Value) *Value {
 	patchByKey := make(map[string]FieldValue, len(patch.Fields))
 	for _, fv := range patch.Fields {
 		if fv.Field != nil {
@@ -555,10 +755,16 @@ func mergePatchIntoObject(base, patch *Value) *Value {
 		key := fv.Field.JSONName
 		seen[key] = true
 		if pf, ok := patchByKey[key]; ok {
-			if pf.Value != nil && pf.Value.Kind == ValueNull {
+			if pf.Value == nil || pf.Value.Kind == ValueNull {
 				continue // cleared by PATCH
 			}
-			merged = append(merged, pf)
+			mv := mergePatchIntoValue(fv.Value, pf.Value)
+			if mv != nil {
+				merged = append(merged, FieldValue{Field: fv.Field, Value: mv})
+			}
+			continue
+		}
+		if fv.Value != nil && fv.Value.Kind == ValueNull {
 			continue
 		}
 		merged = append(merged, fv)
@@ -567,15 +773,87 @@ func mergePatchIntoObject(base, patch *Value) *Value {
 		if pf.Field == nil || seen[pf.Field.JSONName] {
 			continue
 		}
-		if pf.Value != nil && pf.Value.Kind == ValueNull {
+		if pf.Value == nil || pf.Value.Kind == ValueNull {
 			continue
 		}
-		merged = append(merged, pf)
+		if mv := stripNullsFromValue(pf.Value); mv != nil {
+			merged = append(merged, FieldValue{Field: pf.Field, Value: mv})
+		}
 	}
 	sort.Slice(merged, func(i, j int) bool {
 		return merged[i].Field.JSONName < merged[j].Field.JSONName
 	})
 	return &Value{Kind: ValueObject, Type: base.Type, Fields: merged}
+}
+
+func mergePatchIntoMap(base, patch *Value) *Value {
+	patchByKey := make(map[string]MapEntry, len(patch.Entries))
+	for _, e := range patch.Entries {
+		patchByKey[e.Key] = e
+	}
+	var merged []MapEntry
+	seen := make(map[string]bool)
+	for _, e := range base.Entries {
+		seen[e.Key] = true
+		if pe, ok := patchByKey[e.Key]; ok {
+			if pe.Value == nil || pe.Value.Kind == ValueNull {
+				continue // cleared by PATCH
+			}
+			mv := mergePatchIntoValue(e.Value, pe.Value)
+			if mv != nil {
+				merged = append(merged, MapEntry{Key: e.Key, Value: mv})
+			}
+			continue
+		}
+		if e.Value != nil && e.Value.Kind == ValueNull {
+			continue
+		}
+		merged = append(merged, e)
+	}
+	for _, pe := range patch.Entries {
+		if seen[pe.Key] || pe.Value == nil || pe.Value.Kind == ValueNull {
+			continue
+		}
+		if mv := stripNullsFromValue(pe.Value); mv != nil {
+			merged = append(merged, MapEntry{Key: pe.Key, Value: mv})
+		}
+	}
+	sort.Slice(merged, func(i, j int) bool {
+		return merged[i].Key < merged[j].Key
+	})
+	return &Value{Kind: ValueMap, Type: base.Type, Entries: merged}
+}
+
+func stripNullsFromValue(v *Value) *Value {
+	if v == nil || v.Kind == ValueNull {
+		return nil
+	}
+	switch v.Kind {
+	case ValueObject:
+		var fields []FieldValue
+		for _, fv := range v.Fields {
+			if fv.Field == nil || fv.Value == nil || fv.Value.Kind == ValueNull {
+				continue
+			}
+			if cleaned := stripNullsFromValue(fv.Value); cleaned != nil {
+				fields = append(fields, FieldValue{Field: fv.Field, Value: cleaned})
+			}
+		}
+		return &Value{Kind: ValueObject, Type: v.Type, Fields: fields}
+	case ValueMap:
+		var entries []MapEntry
+		for _, e := range v.Entries {
+			if e.Value == nil || e.Value.Kind == ValueNull {
+				continue
+			}
+			if cleaned := stripNullsFromValue(e.Value); cleaned != nil {
+				entries = append(entries, MapEntry{Key: e.Key, Value: cleaned})
+			}
+		}
+		return &Value{Kind: ValueMap, Type: v.Type, Entries: entries}
+	default:
+		return v
+	}
 }
 
 func buildListResponseValue(lm *model.ListMethod, items []*Value) *Value {
@@ -628,7 +906,7 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 	if t == nil || t.Kind == model.TypeAny || t.Kind == model.TypeUnion || t.IsFreeFormJSON {
 		jb, err := json.Marshal(raw)
 		if err != nil {
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("marshaling raw JSON value: %v", err))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("marshaling raw JSON value: %v", err))
 			return nil
 		}
 		return &Value{Kind: ValueRawJSON, Type: t, RawJSON: jb}
@@ -638,7 +916,7 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 	case model.TypeString:
 		s, ok := raw.(string)
 		if !ok {
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected string for %s, got %T", fieldPath, raw))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected string for %s, got %T", fieldPath, raw))
 			return nil
 		}
 		return &Value{Kind: ValueString, Type: t, StringVal: s}
@@ -646,7 +924,11 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 	case model.TypeInt32, model.TypeInt64:
 		iv, ok := asInt64(raw)
 		if !ok {
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected integer for %s, got %T", fieldPath, raw))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected integer for %s, got %T", fieldPath, raw))
+			return nil
+		}
+		if t.Kind == model.TypeInt32 && (iv < math.MinInt32 || iv > math.MaxInt32) {
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("integer %d for %s is out of int32 range [%d, %d]", iv, fieldPath, math.MinInt32, math.MaxInt32))
 			return nil
 		}
 		return &Value{Kind: ValueInt, Type: t, IntVal: iv}
@@ -654,7 +936,7 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 	case model.TypeFloat32, model.TypeFloat64:
 		fv, ok := asFloat64(raw)
 		if !ok {
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected number for %s, got %T", fieldPath, raw))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected number for %s, got %T", fieldPath, raw))
 			return nil
 		}
 		return &Value{Kind: ValueFloat, Type: t, FloatVal: fv}
@@ -662,7 +944,7 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 	case model.TypeBool:
 		bv, ok := raw.(bool)
 		if !ok {
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected boolean for %s, got %T", fieldPath, raw))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected boolean for %s, got %T", fieldPath, raw))
 			return nil
 		}
 		return &Value{Kind: ValueBool, Type: t, BoolVal: bv}
@@ -679,7 +961,7 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 					}
 				}
 			}
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("value %v is not a valid member of enum %s", raw, nt.Name))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("value %v is not a valid enum member of %s", raw, nt.Name))
 			return nil
 		}
 		if s, ok := raw.(string); ok {
@@ -688,19 +970,20 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 		if iv, ok := asInt64(raw); ok {
 			return &Value{Kind: ValueInt, Type: t, IntVal: iv}
 		}
+		b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("unsupported enum value %v for %s", raw, fieldPath))
 		return nil
 
 	case model.TypeArray:
 		arr, ok := raw.([]any)
 		if !ok {
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected array for %s, got %T", fieldPath, raw))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected array for %s, got %T", fieldPath, raw))
 			return nil
 		}
 		elems := make([]*Value, 0, len(arr))
 		for i, item := range arr {
-			elem := b.bindValue(resourceName, fmt.Sprintf("%s[%d]", fieldPath, i), item, t.Elem)
-			if elem != nil {
-				elems = append(elems, elem)
+			ev := b.bindValue(resourceName, fmt.Sprintf("%s[%d]", fieldPath, i), item, t.Elem)
+			if ev != nil {
+				elems = append(elems, ev)
 			}
 		}
 		return &Value{Kind: ValueArray, Type: t, Elements: elems}
@@ -708,7 +991,7 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 	case model.TypeMap:
 		m, ok := raw.(map[string]any)
 		if !ok {
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected object/map for %s, got %T", fieldPath, raw))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected map object for %s, got %T", fieldPath, raw))
 			return nil
 		}
 		keys := make([]string, 0, len(m))
@@ -718,9 +1001,9 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 		sort.Strings(keys)
 		entries := make([]MapEntry, 0, len(keys))
 		for _, k := range keys {
-			val := b.bindValue(resourceName, fieldPath+"."+k, m[k], t.Elem)
-			if val != nil {
-				entries = append(entries, MapEntry{Key: k, Value: val})
+			ev := b.bindValue(resourceName, fieldPath+"."+k, m[k], t.Elem)
+			if ev != nil {
+				entries = append(entries, MapEntry{Key: k, Value: ev})
 			}
 		}
 		return &Value{Kind: ValueMap, Type: t, Entries: entries}
@@ -728,18 +1011,11 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 	case model.TypeObject:
 		m, ok := raw.(map[string]any)
 		if !ok {
-			b.addDiagnostic(SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected object for %s, got %T", fieldPath, raw))
+			b.diags.Add(diagnostics.SeverityWarning, resourceName, fieldPath, fmt.Sprintf("expected object for %s, got %T", fieldPath, raw))
 			return nil
 		}
-		if nt, ok := b.typesByName[t.RefName]; ok && nt.Kind == model.NamedTypeObject {
-			obj := b.bindFieldList(resourceName, nt.Fields, m)
-			obj.Type = t
-			return obj
-		}
-		if refRes, ok := b.resByPascal[t.RefName]; ok {
-			obj := b.bindFieldList(resourceName, refRes.Fields, m)
-			obj.Type = t
-			return obj
+		if nestedFields := b.objectFieldsForType(t); len(nestedFields) > 0 {
+			return b.bindNamedFields(resourceName, fieldPath, nestedFields, m, t)
 		}
 		jb, err := json.Marshal(m)
 		if err != nil {
@@ -747,100 +1023,30 @@ func (b *builder) bindValue(resourceName, fieldPath string, raw any, t *model.Ty
 		}
 		return &Value{Kind: ValueRawJSON, Type: t, RawJSON: jb}
 	}
+
 	return nil
 }
 
-func (b *builder) extractOperationRequestExample(rawOp map[string]any, schemasObj map[string]any, allowSchemaFallback bool) any {
-	rb, ok := rawOp["requestBody"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	content, ok := rb["content"].(map[string]any)
-	if !ok || len(content) == 0 {
-		return nil
-	}
-	mediaTypes := make([]string, 0, len(content))
-	for mt := range content {
-		mediaTypes = append(mediaTypes, mt)
-	}
-	sort.Strings(mediaTypes)
-
-	// Prefer merge-patch+json or application/json first if present.
-	preferred := make([]string, 0, len(mediaTypes))
-	for _, p := range []string{"application/merge-patch+json", "application/json"} {
-		if _, exists := content[p]; exists {
-			preferred = append(preferred, p)
-		}
-	}
-	for _, mt := range mediaTypes {
-		if mt != "application/merge-patch+json" && mt != "application/json" {
-			preferred = append(preferred, mt)
-		}
-	}
-
-	for _, mt := range preferred {
-		media, ok := content[mt].(map[string]any)
-		if !ok {
+func (b *builder) bindNamedFields(resourceName, prefix string, fields []*model.Field, raw map[string]any, t *model.TypeRef) *Value {
+	out := make([]FieldValue, 0, len(fields))
+	for _, f := range fields {
+		rawVal, exists := raw[f.JSONName]
+		if !exists {
 			continue
 		}
-		if ex, ok := media["example"]; ok && ex != nil {
-			return ex
+		subPath := f.JSONName
+		if prefix != "" {
+			subPath = prefix + "." + f.JSONName
 		}
-		if exs, ok := media["examples"].(map[string]any); ok && len(exs) > 0 {
-			names := make([]string, 0, len(exs))
-			for k := range exs {
-				names = append(names, k)
-			}
-			sort.Strings(names)
-			for _, name := range names {
-				if val := b.resolveExampleObject(exs[name]); val != nil {
-					return val
-				}
-			}
-		}
-		// Optionally fall back to request schema's own example(s) (used for custom method request schemas).
-		if allowSchemaFallback {
-			if schemaMap, ok := media["schema"].(map[string]any); ok {
-				if schemaExs := extractSchemaExamples(schemaMap, schemasObj, nil); len(schemaExs) > 0 {
-					return schemaExs[0]
-				}
-			}
+		bound := b.bindValue(resourceName, subPath, rawVal, f.Type)
+		if bound != nil {
+			out = append(out, FieldValue{Field: f, Value: bound})
 		}
 	}
-	return nil
-}
-
-func (b *builder) resolveExampleObject(raw any) any {
-	m, ok := raw.(map[string]any)
-	if !ok {
-		return nil
-	}
-	if ref, _ := m["$ref"].(string); strings.HasPrefix(ref, "#/components/examples/") {
-		key := strings.TrimPrefix(ref, "#/components/examples/")
-		if comps, ok := b.rawDoc["components"].(map[string]any); ok {
-			if exMap, ok := comps["examples"].(map[string]any); ok {
-				if target, ok := exMap[key].(map[string]any); ok {
-					m = target
-				}
-			}
-		}
-	}
-	if val, ok := m["value"]; ok {
-		return val
-	}
-	return nil
-}
-
-func (b *builder) rawSchemas() map[string]any {
-	if comps, ok := b.rawDoc["components"].(map[string]any); ok {
-		if schemas, ok := comps["schemas"].(map[string]any); ok {
-			return schemas
-		}
-	}
-	if defs, ok := b.rawDoc["definitions"].(map[string]any); ok {
-		return defs
-	}
-	return nil
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Field.JSONName < out[j].Field.JSONName
+	})
+	return &Value{Kind: ValueObject, Type: t, Fields: out}
 }
 
 func (b *builder) fullPath(rel string) string {
@@ -854,167 +1060,6 @@ func (b *builder) fullPath(rel string) string {
 	return b.pathPrefix + "/" + rel
 }
 
-func (b *builder) addDiagnostic(sev DiagnosticSeverity, resource, p, msg string) {
-	b.catalog.Diagnostics = append(b.catalog.Diagnostics, Diagnostic{
-		Severity: sev,
-		Resource: resource,
-		Path:     p,
-		Message:  msg,
-	})
-}
-
-func extractSchemaExamples(rawSchema map[string]any, schemasObj map[string]any, visited map[string]bool) []map[string]any {
-	if rawSchema == nil {
-		return nil
-	}
-	var out []map[string]any
-	if arr, ok := rawSchema["examples"].([]any); ok {
-		for _, item := range arr {
-			if m, ok := item.(map[string]any); ok {
-				out = append(out, m)
-			}
-		}
-	}
-	if len(out) == 0 {
-		if single, ok := rawSchema["example"].(map[string]any); ok {
-			out = append(out, single)
-		}
-	}
-	if len(out) == 0 {
-		if ref, _ := rawSchema["$ref"].(string); ref != "" {
-			if visited == nil {
-				visited = make(map[string]bool)
-			}
-			if !visited[ref] {
-				visited[ref] = true
-				if target := resolveLocalSchema(ref, schemasObj); target != nil {
-					out = append(out, extractSchemaExamples(target, schemasObj, visited)...)
-				}
-			}
-		}
-	}
-	if len(out) == 0 {
-		if allOf, ok := rawSchema["allOf"].([]any); ok {
-			for _, branch := range allOf {
-				if bm, ok := branch.(map[string]any); ok {
-					out = append(out, extractSchemaExamples(bm, schemasObj, visited)...)
-				}
-			}
-		}
-	}
-	return out
-}
-
-func findResourceSchema(schemas map[string]any, r *model.Resource) (string, map[string]any) {
-	if len(schemas) == 0 {
-		return "", nil
-	}
-	keys := make([]string, 0, len(schemas))
-	for k := range schemas {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	for _, k := range keys {
-		s, ok := schemas[k].(map[string]any)
-		if !ok {
-			continue
-		}
-		if xr, ok := s["x-aep-resource"].(map[string]any); ok {
-			if sing, _ := xr["singular"].(string); sing == r.Singular {
-				return k, s
-			}
-		}
-	}
-	for _, candidate := range []string{r.Singular, r.PascalSingular, r.SnakeSingular} {
-		if s, ok := schemas[candidate].(map[string]any); ok {
-			return candidate, s
-		}
-	}
-	for _, k := range keys {
-		if strings.EqualFold(k, r.Singular) || strings.EqualFold(k, r.PascalSingular) || strings.EqualFold(k, r.SnakeSingular) {
-			if s, ok := schemas[k].(map[string]any); ok {
-				return k, s
-			}
-		}
-	}
-	return "", nil
-}
-
-func resolveLocalSchema(ref string, schemas map[string]any) map[string]any {
-	for _, prefix := range []string{"#/components/schemas/", "#/definitions/"} {
-		if strings.HasPrefix(ref, prefix) {
-			key := strings.TrimPrefix(ref, prefix)
-			if s, ok := schemas[key].(map[string]any); ok {
-				return s
-			}
-		}
-	}
-	return nil
-}
-
-func lookupRawOperation(pathsObj map[string]any, pathKey, method string) map[string]any {
-	if pathsObj == nil {
-		return nil
-	}
-	pi, ok := pathsObj[pathKey].(map[string]any)
-	if !ok {
-		return nil
-	}
-	op, ok := pi[strings.ToLower(method)].(map[string]any)
-	if !ok {
-		return nil
-	}
-	return op
-}
-
-func detectRequestContentType(rawOp map[string]any, fallback string) string {
-	rb, ok := rawOp["requestBody"].(map[string]any)
-	if !ok {
-		return fallback
-	}
-	content, ok := rb["content"].(map[string]any)
-	if !ok || len(content) == 0 {
-		return fallback
-	}
-	if _, ok := content[fallback]; ok {
-		return fallback
-	}
-	if _, ok := content["application/json"]; ok {
-		return "application/json"
-	}
-	keys := make([]string, 0, len(content))
-	for k := range content {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys[0]
-}
-
-func detectSuccessStatus(rawOp map[string]any, fallback string) string {
-	resps, ok := rawOp["responses"].(map[string]any)
-	if !ok || len(resps) == 0 {
-		return fallback
-	}
-	if _, ok := resps[fallback]; ok {
-		return fallback
-	}
-	for _, code := range []string{"200", "201", "202", "204"} {
-		if _, ok := resps[code]; ok {
-			return code
-		}
-	}
-	return fallback
-}
-
-func normalizePathPrefix(prefix string) string {
-	prefix = strings.TrimSpace(prefix)
-	if prefix == "" || prefix == "/" {
-		return ""
-	}
-	return "/" + strings.Trim(prefix, "/")
-}
-
 func clonePathArgs(in []PathArg) []PathArg {
 	if len(in) == 0 {
 		return nil
@@ -1024,55 +1069,24 @@ func clonePathArgs(in []PathArg) []PathArg {
 	return out
 }
 
-func decodeJSONValue(data []byte) (any, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var raw any
-	if err := dec.Decode(&raw); err != nil {
-		return nil, err
-	}
-	return normalizeNumbers(raw), nil
-}
-
-func normalizeNumbers(v any) any {
-	switch x := v.(type) {
-	case json.Number:
-		s := x.String()
-		if !strings.ContainsAny(s, ".eE") {
-			if iv, err := x.Int64(); err == nil {
-				return iv
-			}
-		}
-		if fv, err := x.Float64(); err == nil {
-			return fv
-		}
-		return s
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, val := range x {
-			out[k] = normalizeNumbers(val)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, val := range x {
-			out[i] = normalizeNumbers(val)
-		}
-		return out
-	default:
-		return v
-	}
-}
-
 func asInt64(v any) (int64, bool) {
-	switch n := v.(type) {
-	case int64:
-		return n, true
+	switch tv := v.(type) {
 	case int:
-		return int64(n), true
+		return int64(tv), true
+	case int32:
+		return int64(tv), true
+	case int64:
+		return tv, true
+	case json.Number:
+		i, err := tv.Int64()
+		return i, err == nil
 	case float64:
-		if float64(int64(n)) == n {
-			return int64(n), true
+		if math.IsNaN(tv) || math.IsInf(tv, 0) || tv < -9223372036854775808.0 || tv >= 9223372036854775808.0 {
+			return 0, false
+		}
+		iv := int64(tv)
+		if float64(iv) == tv {
+			return iv, true
 		}
 		return 0, false
 	default:
@@ -1081,26 +1095,33 @@ func asInt64(v any) (int64, bool) {
 }
 
 func asFloat64(v any) (float64, bool) {
-	switch n := v.(type) {
+	switch tv := v.(type) {
 	case float64:
-		return n, true
-	case int64:
-		return float64(n), true
+		return tv, true
+	case float32:
+		return float64(tv), true
 	case int:
-		return float64(n), true
+		return float64(tv), true
+	case int32:
+		return float64(tv), true
+	case int64:
+		return float64(tv), true
+	case json.Number:
+		f, err := tv.Float64()
+		return f, err == nil
 	default:
 		return 0, false
 	}
 }
 
 func enumValuesMatch(enumVal, raw any) bool {
-	if reflect.DeepEqual(enumVal, raw) {
-		return true
+	if es, ok1 := enumVal.(string); ok1 {
+		rs, ok2 := raw.(string)
+		return ok2 && es == rs
 	}
 	if ei, ok1 := asInt64(enumVal); ok1 {
-		if ri, ok2 := asInt64(raw); ok2 {
-			return ei == ri
-		}
+		ri, ok2 := asInt64(raw)
+		return ok2 && ei == ri
 	}
-	return fmt.Sprintf("%v", enumVal) == fmt.Sprintf("%v", raw)
+	return reflect.DeepEqual(enumVal, raw)
 }

@@ -1,6 +1,7 @@
 package terraform
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -25,6 +26,11 @@ func (Generator) RenderSnippet(spec *model.Spec, ex *examples.OperationExample, 
 		providerName = defaultProviderName(spec)
 	}
 
+	typesByName := make(map[string]*model.NamedType, len(spec.Types))
+	for _, nt := range spec.Types {
+		typesByName[nt.Name] = nt
+	}
+
 	r := ex.Resource
 	label := sanitizeHCLLabel(ex.ResourceID, "example")
 
@@ -34,7 +40,7 @@ func (Generator) RenderSnippet(spec *model.Spec, ex *examples.OperationExample, 
 		if r.Methods.Create == nil && r.Methods.Apply == nil {
 			return nil, nil
 		}
-		attrs := renderManagedResourceAttrs(r, ex)
+		attrs := renderManagedResourceAttrs(r, ex, typesByName)
 		fullName := providerName + "_" + r.SnakeSingular
 		return &examples.Snippet{
 			Lang:   "hcl",
@@ -66,12 +72,23 @@ func (Generator) RenderSnippet(spec *model.Spec, ex *examples.OperationExample, 
 	}
 }
 
-func renderManagedResourceAttrs(r *model.Resource, ex *examples.OperationExample) []hclAttrExample {
+func renderManagedResourceAttrs(r *model.Resource, ex *examples.OperationExample, typesByName map[string]*model.NamedType) []hclAttrExample {
+	// Reuse buildResourceLayout so reserved HCL attribute names (path, id,
+	// timeouts, parent, parent params, force_destroy) are filtered identically
+	// to the generated Terraform provider schema.
+	layout := buildResourceLayout(r, typesByName)
+	allowedByJSON := make(map[string]resourceFieldBinding, len(layout.fields))
+	for _, fb := range layout.fields {
+		if fb.field != nil {
+			allowedByJSON[fb.field.JSONName] = fb
+		}
+	}
+
 	attrs := renderParentAttrs(r, ex)
 	if ((r.Methods.Create != nil && r.Methods.Create.SupportsUserSettableID) || (r.Methods.Create == nil && r.Methods.Apply != nil)) && ex.ResourceID != "" {
 		attrs = append(attrs, hclAttrExample{
 			Name:  "id",
-			Value: fmt.Sprintf("%q", ex.ResourceID),
+			Value: formatHCLString(ex.ResourceID),
 		})
 	}
 
@@ -86,9 +103,13 @@ func renderManagedResourceAttrs(r *model.Resource, ex *examples.OperationExample
 			if fv.Field == nil || fv.Value == nil || fv.Value.Kind == examples.ValueNull {
 				continue
 			}
+			binding, ok := allowedByJSON[fv.Field.JSONName]
+			if !ok {
+				continue
+			}
 			attrs = append(attrs, hclAttrExample{
-				Name:  fv.Field.SnakeName,
-				Value: renderHCLValue(fv.Value, 1),
+				Name:  binding.field.SnakeName,
+				Value: renderHCLValue(fv.Value, binding.field.Type, typesByName, 1),
 			})
 		}
 	}
@@ -99,14 +120,14 @@ func renderSingularDataSourceAttrs(r *model.Resource, ex *examples.OperationExam
 	if ex.ResourcePath != "" {
 		return []hclAttrExample{{
 			Name:  "path",
-			Value: fmt.Sprintf("%q", ex.ResourcePath),
+			Value: formatHCLString(ex.ResourcePath),
 		}}
 	}
 	attrs := renderParentAttrs(r, ex)
 	if ex.ResourceID != "" {
 		attrs = append(attrs, hclAttrExample{
 			Name:  "id",
-			Value: fmt.Sprintf("%q", ex.ResourceID),
+			Value: formatHCLString(ex.ResourceID),
 		})
 	}
 	return attrs
@@ -115,30 +136,33 @@ func renderSingularDataSourceAttrs(r *model.Resource, ex *examples.OperationExam
 func renderParentAttrs(r *model.Resource, ex *examples.OperationExample) []hclAttrExample {
 	var attrs []hclAttrExample
 	if r.IsMultiPattern {
-		if ex.ParentPath != "" {
-			attrs = append(attrs, hclAttrExample{
-				Name:  "parent",
-				Value: fmt.Sprintf("%q", ex.ParentPath),
-			})
-		}
+		// render_resource.go marks `parent` as Required: true on multi-pattern
+		// resources, so always emit it (including "" for top-level patterns).
+		attrs = append(attrs, hclAttrExample{
+			Name:  "parent",
+			Value: formatHCLString(ex.ParentPath),
+		})
 		return attrs
 	}
 	for _, pa := range ex.ParentArgs {
 		attrs = append(attrs, hclAttrExample{
 			Name:  pa.Param.SnakeName,
-			Value: fmt.Sprintf("%q", pa.Value),
+			Value: formatHCLString(pa.Value),
 		})
 	}
 	return attrs
 }
 
-func renderHCLValue(v *examples.Value, indentLevel int) string {
+func renderHCLValue(v *examples.Value, t *model.TypeRef, typesByName map[string]*model.NamedType, indentLevel int) string {
 	if v == nil || v.Kind == examples.ValueNull {
 		return "null"
 	}
+	if t != nil && resolveTFType(t, typesByName).kind == tfKindJSON {
+		return renderHCLJSONEncode(v)
+	}
 	switch v.Kind {
 	case examples.ValueString:
-		return fmt.Sprintf("%q", v.StringVal)
+		return formatHCLString(v.StringVal)
 	case examples.ValueInt:
 		return fmt.Sprintf("%d", v.IntVal)
 	case examples.ValueFloat:
@@ -150,10 +174,14 @@ func renderHCLValue(v *examples.Value, indentLevel int) string {
 		return "false"
 	case examples.ValueEnum:
 		if s, ok := v.EnumRaw.(string); ok {
-			return fmt.Sprintf("%q", s)
+			return formatHCLString(s)
 		}
 		return fmt.Sprintf("%v", v.EnumRaw)
 	case examples.ValueArray:
+		var elemType *model.TypeRef
+		if t != nil {
+			elemType = t.Elem
+		}
 		if len(v.Elements) == 0 {
 			return "[]"
 		}
@@ -167,7 +195,7 @@ func renderHCLValue(v *examples.Value, indentLevel int) string {
 		if !hasComplex {
 			items := make([]string, 0, len(v.Elements))
 			for _, el := range v.Elements {
-				items = append(items, renderHCLValue(el, indentLevel+1))
+				items = append(items, renderHCLValue(el, elemType, typesByName, indentLevel+1))
 			}
 			return "[" + strings.Join(items, ", ") + "]"
 		}
@@ -175,7 +203,7 @@ func renderHCLValue(v *examples.Value, indentLevel int) string {
 		closeIndent := strings.Repeat("  ", indentLevel)
 		var lines []string
 		for _, el := range v.Elements {
-			lines = append(lines, indent+renderHCLValue(el, indentLevel+1)+",")
+			lines = append(lines, indent+renderHCLValue(el, elemType, typesByName, indentLevel+1)+",")
 		}
 		return "[\n" + strings.Join(lines, "\n") + "\n" + closeIndent + "]"
 	case examples.ValueObject:
@@ -189,13 +217,17 @@ func renderHCLValue(v *examples.Value, indentLevel int) string {
 			if fv.Field == nil || fv.Value == nil || fv.Value.Kind == examples.ValueNull {
 				continue
 			}
-			lines = append(lines, fmt.Sprintf("%s%s = %s", indent, fv.Field.SnakeName, renderHCLValue(fv.Value, indentLevel+1)))
+			lines = append(lines, fmt.Sprintf("%s%s = %s", indent, fv.Field.SnakeName, renderHCLValue(fv.Value, fv.Field.Type, typesByName, indentLevel+1)))
 		}
 		if len(lines) == 0 {
 			return "{}"
 		}
 		return "{\n" + strings.Join(lines, "\n") + "\n" + closeIndent + "}"
 	case examples.ValueMap:
+		var elemType *model.TypeRef
+		if t != nil {
+			elemType = t.Elem
+		}
 		if len(v.Entries) == 0 {
 			return "{}"
 		}
@@ -203,57 +235,85 @@ func renderHCLValue(v *examples.Value, indentLevel int) string {
 		closeIndent := strings.Repeat("  ", indentLevel)
 		var lines []string
 		for _, entry := range v.Entries {
-			lines = append(lines, fmt.Sprintf("%s%q = %s", indent, entry.Key, renderHCLValue(entry.Value, indentLevel+1)))
+			if entry.Value == nil || entry.Value.Kind == examples.ValueNull {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("%s%s = %s", indent, formatHCLString(entry.Key), renderHCLValue(entry.Value, elemType, typesByName, indentLevel+1)))
+		}
+		if len(lines) == 0 {
+			return "{}"
 		}
 		return "{\n" + strings.Join(lines, "\n") + "\n" + closeIndent + "}"
 	case examples.ValueRawJSON:
-		return fmt.Sprintf("jsonencode(%s)", renderRawJSONAsHCL(v.RawJSON))
+		return renderHCLJSONEncode(v)
 	default:
 		return "null"
 	}
 }
 
-func renderRawJSONAsHCL(raw []byte) string {
-	s := strings.TrimSpace(string(raw))
-	if s == "" {
-		return "{}"
-	}
-	return s
-}
-
-func formatHCLBlock(blockType, fullName, label string, attrs []hclAttrExample) string {
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s %q %q {\n", blockType, fullName, label)
-	maxLen := 0
-	for _, a := range attrs {
-		if len(a.Name) > maxLen {
-			maxLen = len(a.Name)
+func renderHCLJSONEncode(v *examples.Value) string {
+	var raw string
+	if v.Kind == examples.ValueRawJSON && len(v.RawJSON) > 0 {
+		raw = strings.TrimSpace(string(v.RawJSON))
+	} else {
+		b, err := json.Marshal(v.ToJSONValue())
+		if err != nil {
+			raw = "{}"
+		} else {
+			raw = string(b)
 		}
 	}
-	for _, a := range attrs {
-		pad := strings.Repeat(" ", maxLen-len(a.Name))
-		fmt.Fprintf(&sb, "  %s%s = %s\n", a.Name, pad, a.Value)
+	if raw == "" {
+		raw = "{}"
 	}
-	sb.WriteString("}")
-	return sb.String()
+	return fmt.Sprintf("jsonencode(%s)", escapeHCLTemplate(raw))
+}
+
+func formatHCLString(s string) string {
+	return escapeHCLTemplate(fmt.Sprintf("%q", s))
+}
+
+// escapeHCLTemplate escapes HCL2 interpolation (`${`) and directive (`%{`)
+// sequences inside quoted string literals.
+func escapeHCLTemplate(s string) string {
+	r := strings.NewReplacer("${", "$${", "%{", "%%{")
+	return r.Replace(s)
+}
+
+func formatHCLBlock(kind, typeName, label string, attrs []hclAttrExample) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %q %q {\n", kind, typeName, label)
+	if len(attrs) > 0 {
+		maxLen := 0
+		for _, a := range attrs {
+			if len(a.Name) > maxLen {
+				maxLen = len(a.Name)
+			}
+		}
+		for _, a := range attrs {
+			pad := strings.Repeat(" ", maxLen-len(a.Name))
+			fmt.Fprintf(&b, "  %s%s = %s\n", a.Name, pad, a.Value)
+		}
+	}
+	b.WriteString("}")
+	return b.String()
 }
 
 func sanitizeHCLLabel(raw, fallback string) string {
-	s := strings.ToLower(strings.TrimSpace(raw))
-	if s == "" {
+	if raw == "" {
 		return fallback
 	}
 	var b strings.Builder
-	for i, r := range s {
-		switch {
-		case (r >= 'a' && r <= 'z') || r == '_':
-			b.WriteRune(r)
-		case r >= '0' && r <= '9':
-			if i == 0 {
+	for i, r := range raw {
+		isAlpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		isDigit := r >= '0' && r <= '9'
+		if isAlpha || r == '_' || (i > 0 && (isDigit || r == '-')) {
+			if r == '-' {
 				b.WriteByte('_')
+			} else {
+				b.WriteRune(r)
 			}
-			b.WriteRune(r)
-		case r == '-' || r == '.' || r == ' ':
+		} else if i > 0 {
 			b.WriteByte('_')
 		}
 	}
@@ -262,7 +322,7 @@ func sanitizeHCLLabel(raw, fallback string) string {
 		return fallback
 	}
 	if out[0] >= '0' && out[0] <= '9' {
-		out = "_" + out
+		return "r_" + out
 	}
-	return out
+	return strings.ToLower(out)
 }

@@ -52,6 +52,21 @@ type LoadedSpec struct {
 	SourceKind SourceKind
 }
 
+// OpenAPIDoc returns the parsed *openapi.OpenAPI document. For OpenAPI inputs
+// this returns l.OpenAPI directly; for aepc definitions it converts l.API.
+func (l *LoadedSpec) OpenAPIDoc() (*openapi.OpenAPI, error) {
+	if l == nil {
+		return nil, fmt.Errorf("loaded spec must not be nil")
+	}
+	if l.OpenAPI != nil {
+		return l.OpenAPI, nil
+	}
+	if l.API == nil {
+		return nil, fmt.Errorf("loaded spec has no API definition")
+	}
+	return api.ConvertToOpenAPI(l.API)
+}
+
 // OpenAPIJSON returns the source OpenAPI document as JSON bytes. For OpenAPI
 // inputs this returns RawOpenAPIJSON verbatim; for aepc definitions it converts
 // the loaded *api.API to OpenAPI JSON.

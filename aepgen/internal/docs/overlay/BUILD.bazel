@@ -10,6 +10,8 @@ go_library(
     importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/docs/overlay",
     visibility = ["//aepgen:__subpackages__"],
     deps = [
+        "//aep-lib-go/pkg/diagnostics",
+        "//aep-lib-go/pkg/openapi",
         "//aepgen/internal/examples",
         "//aepgen/internal/model",
         "@in_gopkg_yaml_v3//:yaml_v3",

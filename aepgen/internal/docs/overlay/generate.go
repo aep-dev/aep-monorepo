@@ -2,12 +2,15 @@ package overlay
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"path"
 	"reflect"
 	"sort"
 	"strings"
 
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/diagnostics"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
 	"gopkg.in/yaml.v3"
@@ -56,7 +59,15 @@ func Generate(spec *model.Spec, rawOpenAPIJSON []byte, opts Options) (*Result, e
 	normalizedPrefix := NormalizePathPrefix(opts.PathPrefix)
 	catalog := opts.Examples
 	if catalog == nil && (!opts.DisableExamples || (!opts.DisableCodeSamples && len(opts.CodeSamples) > 0)) {
-		catalog, err = examples.Build(spec, rawOpenAPIJSON, examples.BuildOptions{
+		oasDoc := opts.OpenAPI
+		if oasDoc == nil {
+			var parsed openapi.OpenAPI
+			if err := json.Unmarshal(rawOpenAPIJSON, &parsed); err != nil {
+				return nil, fmt.Errorf("unmarshaling OpenAPI for examples: %w", err)
+			}
+			oasDoc = &parsed
+		}
+		catalog, err = examples.Build(spec, oasDoc, examples.BuildOptions{
 			PathPrefix: normalizedPrefix,
 		})
 		if err != nil {
@@ -99,9 +110,9 @@ func Generate(spec *model.Spec, rawOpenAPIJSON []byte, opts Options) (*Result, e
 		}
 	}
 
-	var diags []examples.Diagnostic
+	var diags []diagnostics.Diagnostic
 	if catalog != nil && len(catalog.Diagnostics) > 0 {
-		diags = append([]examples.Diagnostic(nil), catalog.Diagnostics...)
+		diags = append([]diagnostics.Diagnostic(nil), catalog.Diagnostics...)
 	}
 
 	return &Result{
@@ -111,15 +122,9 @@ func Generate(spec *model.Spec, rawOpenAPIJSON []byte, opts Options) (*Result, e
 	}, nil
 }
 
-// NormalizePathPrefix canonicalizes an OpenAPI path prefix so inputs like
-// "v1", "/v1", and "/v1/" all normalize to "/v1", while "" and "/" normalize
-// to "".
+// NormalizePathPrefix canonicalizes an OpenAPI path prefix via aep-lib-go/pkg/openapi.
 func NormalizePathPrefix(prefix string) string {
-	prefix = strings.TrimSpace(prefix)
-	if prefix == "" || prefix == "/" {
-		return ""
-	}
-	return "/" + strings.Trim(prefix, "/")
+	return openapi.NormalizePathPrefix(prefix)
 }
 
 type generator struct {

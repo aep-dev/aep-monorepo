@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/diagnostics"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/loader"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
@@ -386,7 +388,7 @@ components:
           status: ACTIVE
 `
 
-func loadSpecAndJSON(t *testing.T, yamlSpec string, opts loader.Options) (*model.Spec, []byte) {
+func loadSpecAndOpenAPI(t *testing.T, yamlSpec string, opts loader.Options) (*model.Spec, *openapi.OpenAPI) {
 	t.Helper()
 	jsonBytes, err := yaml.YAMLToJSON([]byte(yamlSpec))
 	require.NoError(t, err)
@@ -394,14 +396,14 @@ func loadSpecAndJSON(t *testing.T, yamlSpec string, opts loader.Options) (*model
 	require.NoError(t, err)
 	spec, err := model.Lower(loaded.API, loaded.OpenAPI)
 	require.NoError(t, err)
-	rawJSON, err := loaded.OpenAPIJSON()
+	oasDoc, err := loaded.OpenAPIDoc()
 	require.NoError(t, err)
-	return spec, rawJSON
+	return spec, oasDoc
 }
 
 func TestBuildBookstoreCatalogAndProjections(t *testing.T) {
-	spec, rawJSON := loadSpecAndJSON(t, bookstoreWithExamplesYAML, loader.Options{})
-	catalog, err := examples.Build(spec, rawJSON, examples.BuildOptions{})
+	spec, oasDoc := loadSpecAndOpenAPI(t, bookstoreWithExamplesYAML, loader.Options{})
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, catalog.Diagnostics)
 
@@ -409,6 +411,13 @@ func TestBuildBookstoreCatalogAndProjections(t *testing.T) {
 	pubRes := catalog.ForResource("publisher")
 	require.NotNil(t, pubRes)
 	assert.Equal(t, "publishers/penguin", pubRes.PrimaryResourcePath)
+
+	// ListPublishers deduplicates same-path Tier-2 PATCH example pairs.
+	require.NotNil(t, pubRes.List)
+	pubListResp := pubRes.List.ResponseBody.ToJSONValue().(map[string]any)
+	pubResults := pubListResp["results"].([]any)
+	require.Len(t, pubResults, 1, "expected ListPublishers to deduplicate same-path PATCH examples")
+	assert.Equal(t, "publishers/penguin", pubResults[0].(map[string]any)["path"])
 
 	// CreatePublisher: excludes readOnly (path, etag), includes ?id=penguin, preserves int64 >= 1e9.
 	require.NotNil(t, pubRes.Create)
@@ -512,7 +521,7 @@ func TestBuildBookstoreCatalogAndProjections(t *testing.T) {
 	assert.NotEmpty(t, parsed["operations"])
 }
 
-func TestBuildDiagnosticsAndNoSyntheticFallback(t *testing.T) {
+func TestBuildDiagnosticsInt32StrictEnumAndDedup(t *testing.T) {
 	specYAML := `
 openapi: "3.1.0"
 info:
@@ -559,6 +568,30 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/widget" }
+  /gadgets:
+    get:
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/gadget" }
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/gadget" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/gadget" }
   /gadgets/{gadget_id}:
     get:
       parameters:
@@ -610,44 +643,162 @@ components:
       properties:
         path: { type: string, readOnly: true }
         count: { type: integer }
+        small_count: { type: integer, format: int32 }
         state:
           type: string
-          enum: [ON, OFF]
+          enum: ["1", "true", "ON"]
       example:
         path: gadgets/g1
         count: "not-an-int"
-        state: "INVALID"
+        small_count: 3000000000
+        state: 1
 `
-	spec, rawJSON := loadSpecAndJSON(t, specYAML, loader.Options{})
-	catalog, err := examples.Build(spec, rawJSON, examples.BuildOptions{})
+	spec, oasDoc := loadSpecAndOpenAPI(t, specYAML, loader.Options{})
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{})
 	require.NoError(t, err)
 
 	// item has no example -> omitted cleanly (never fabricated) + warning diagnostic.
 	assert.Nil(t, catalog.ForResource("item"))
 	// widget has mismatched path -> omitted + error diagnostic.
 	assert.Nil(t, catalog.ForResource("widget"))
-	// gadget has valid path -> built, with diagnostics for invalid count & enum state.
+	// gadget has valid path -> built, with deduplicated diagnostics for count, small_count overflow, and strict enum mismatch (int 1 != string "1").
 	assert.NotNil(t, catalog.ForResource("gadget"))
 
-	var hasMissingItem, hasBadWidgetPath, hasBadGadgetCount, hasBadGadgetEnum bool
+	diagCounts := make(map[string]int)
+	var hasMissingItem, hasBadWidgetPath bool
 	for _, d := range catalog.Diagnostics {
-		if d.Resource == "item" && d.Severity == examples.SeverityWarning {
+		if d.Resource == "item" && d.Severity == diagnostics.SeverityWarning {
 			hasMissingItem = true
 		}
-		if d.Resource == "widget" && d.Severity == examples.SeverityError {
+		if d.Resource == "widget" && d.Severity == diagnostics.SeverityError {
 			hasBadWidgetPath = true
 		}
-		if d.Resource == "gadget" && d.Path == "count" {
-			hasBadGadgetCount = true
-		}
-		if d.Resource == "gadget" && d.Path == "state" {
-			hasBadGadgetEnum = true
+		if d.Resource == "gadget" {
+			diagCounts[d.Path]++
 		}
 	}
 	assert.True(t, hasMissingItem, "expected missing-example warning for item")
 	assert.True(t, hasBadWidgetPath, "expected mismatched-path error for widget")
-	assert.True(t, hasBadGadgetCount, "expected type-mismatch diagnostic for gadget.count")
-	assert.True(t, hasBadGadgetEnum, "expected invalid-enum diagnostic for gadget.state")
+	assert.Equal(t, 1, diagCounts["count"], "expected deduplicated diagnostic for gadget.count")
+	assert.Equal(t, 1, diagCounts["small_count"], "expected int32 range overflow diagnostic for gadget.small_count")
+	assert.Equal(t, 1, diagCounts["state"], "expected strict cross-type enum diagnostic for gadget.state")
+}
+
+func TestBuildRecursiveRFC7396DiffAndMerge(t *testing.T) {
+	specYAML := `
+openapi: "3.1.0"
+info:
+  title: Nested Patch API
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com
+paths:
+  /profiles/{profile_id}:
+    get:
+      parameters:
+        - name: profile_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/profile" }
+    patch:
+      parameters:
+        - name: profile_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/profile" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/profile" }
+components:
+  schemas:
+    profile:
+      type: object
+      x-aep-resource:
+        type: test.example.com/profile
+        singular: profile
+        plural: profiles
+        patterns:
+          - profiles/{profile_id}
+      properties:
+        path: { type: string, readOnly: true }
+        untouched_nil: { type: string }
+        address:
+          type: object
+          properties:
+            city: { type: string }
+            zip: { type: string }
+            apt: { type: string }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+      examples:
+        - path: profiles/alice
+          untouched_nil: null
+          address:
+            city: "Seattle"
+            zip: "98101"
+            apt: "4B"
+          labels:
+            env: "prod"
+            tier: "gold"
+        - path: profiles/alice
+          untouched_nil: null
+          address:
+            city: "Portland"
+            zip: "98101"
+            apt: null
+          labels:
+            env: "staging"
+            tier: "gold"
+`
+	spec, oasDoc := loadSpecAndOpenAPI(t, specYAML, loader.Options{})
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{})
+	require.NoError(t, err)
+	assert.Empty(t, catalog.Diagnostics)
+
+	prof := catalog.ForResource("profile")
+	require.NotNil(t, prof)
+	require.NotNil(t, prof.Update)
+
+	patchJSON := prof.Update.RequestBody.ToJSONValue().(map[string]any)
+	// No spurious null clear when untouched_nil was nil on both sides.
+	assert.NotContains(t, patchJSON, "untouched_nil")
+	// Nested object diff only contains changed/cleared subfields (city, apt), not unchanged zip.
+	addrPatch := patchJSON["address"].(map[string]any)
+	assert.Equal(t, "Portland", addrPatch["city"])
+	assert.Contains(t, addrPatch, "apt")
+	assert.Nil(t, addrPatch["apt"])
+	assert.NotContains(t, addrPatch, "zip")
+
+	// Nested map diff only contains changed key (env), not unchanged tier.
+	labelsPatch := patchJSON["labels"].(map[string]any)
+	assert.Equal(t, "staging", labelsPatch["env"])
+	assert.NotContains(t, labelsPatch, "tier")
+
+	// Recursive merge preserves untouched sibling fields (zip, tier) and drops cleared apt.
+	fullJSON := prof.Update.FullResource.ToJSONValue().(map[string]any)
+	addrFull := fullJSON["address"].(map[string]any)
+	assert.Equal(t, "Portland", addrFull["city"])
+	assert.Equal(t, "98101", addrFull["zip"])
+	assert.NotContains(t, addrFull, "apt")
+
+	labelsFull := fullJSON["labels"].(map[string]any)
+	assert.Equal(t, "staging", labelsFull["env"])
+	assert.Equal(t, "gold", labelsFull["tier"])
 }
 
 func TestBuildPatchTier3FallbackAndAllOfSchema(t *testing.T) {
@@ -713,8 +864,8 @@ components:
         patterns:
           - notes/{note_id}
 `
-	spec, rawJSON := loadSpecAndJSON(t, specYAML, loader.Options{PathPrefix: "/v1"})
-	catalog, err := examples.Build(spec, rawJSON, examples.BuildOptions{PathPrefix: "v1/"})
+	spec, oasDoc := loadSpecAndOpenAPI(t, specYAML, loader.Options{PathPrefix: "/v1"})
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{PathPrefix: "v1/"})
 	require.NoError(t, err)
 	assert.Empty(t, catalog.Diagnostics)
 
@@ -728,9 +879,9 @@ components:
 	assert.Len(t, noteRes.Update.RequestBody.Fields, 2)
 }
 
-func TestCurlAndAEPCLIRenderers(t *testing.T) {
-	spec, rawJSON := loadSpecAndJSON(t, bookstoreWithExamplesYAML, loader.Options{})
-	catalog, err := examples.Build(spec, rawJSON, examples.BuildOptions{})
+func TestCurlAndAEPCLIRenderersAndPOSIXQuoting(t *testing.T) {
+	spec, oasDoc := loadSpecAndOpenAPI(t, bookstoreWithExamplesYAML, loader.Options{})
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{})
 	require.NoError(t, err)
 
 	curlR := examples.CurlRenderer{}
@@ -740,15 +891,15 @@ func TestCurlAndAEPCLIRenderers(t *testing.T) {
 	bookRes := catalog.ForResource("book")
 	require.NotNil(t, bookRes)
 
-	// 1. CreateBook -> cURL + aepcli
+	// 1. CreateBook -> cURL uses POSIX single-quoting for literal URL/headers and double-quotes for $TOKEN.
 	curlCreate, err := curlR.RenderSnippet(spec, bookRes.Create, examples.SnippetOptions{})
 	require.NoError(t, err)
 	require.NotNil(t, curlCreate)
 	assert.Equal(t, "shell", curlCreate.Lang)
 	assert.Equal(t, "cURL", curlCreate.Label)
-	assert.Contains(t, curlCreate.Source, `curl -X POST "https://bookstore.example.com/publishers/penguin/books?id=dune"`)
-	assert.Contains(t, curlCreate.Source, `Authorization: Bearer $TOKEN`)
-	assert.Contains(t, curlCreate.Source, `Content-Type: application/json`)
+	assert.Contains(t, curlCreate.Source, `curl -X POST 'https://bookstore.example.com/publishers/penguin/books?id=dune'`)
+	assert.Contains(t, curlCreate.Source, `-H "Authorization: Bearer $TOKEN"`)
+	assert.Contains(t, curlCreate.Source, `-H 'Content-Type: application/json'`)
 	assert.Contains(t, curlCreate.Source, `"title": "Dune"`)
 
 	cliCreate, err := cliR.RenderSnippet(spec, bookRes.Create, cliOpts)
@@ -762,13 +913,13 @@ func TestCurlAndAEPCLIRenderers(t *testing.T) {
 	assert.Contains(t, cliCreate.Source, "--tags sci-fi,classic")
 	assert.Contains(t, cliCreate.Source, `--author '{"born_year":1920,"name":"Frank Herbert"}'`)
 
-	// 2. UpdatePublisher -> cURL includes If-Match + application/merge-patch+json
+	// 2. UpdatePublisher -> cURL single-quotes If-Match cleanly without double-quote expansion.
 	pubRes := catalog.ForResource("publisher")
 	curlPatch, err := curlR.RenderSnippet(spec, pubRes.Update, examples.SnippetOptions{})
 	require.NoError(t, err)
-	assert.Contains(t, curlPatch.Source, `curl -X PATCH "https://bookstore.example.com/publishers/penguin"`)
-	assert.Contains(t, curlPatch.Source, `Content-Type: application/merge-patch+json`)
-	assert.Contains(t, curlPatch.Source, `If-Match: W/\"pub-1\"`)
+	assert.Contains(t, curlPatch.Source, `curl -X PATCH 'https://bookstore.example.com/publishers/penguin'`)
+	assert.Contains(t, curlPatch.Source, `-H 'Content-Type: application/merge-patch+json'`)
+	assert.Contains(t, curlPatch.Source, `-H 'If-Match: W/"pub-1"'`)
 	assert.Contains(t, curlPatch.Source, `"tagline": null`)
 
 	// 3. ApplyBook -> aepcli returns (nil, nil) since aepcli does not expose PUT apply.
@@ -776,12 +927,77 @@ func TestCurlAndAEPCLIRenderers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, cliApply)
 
-	// 4. Custom method :archive -> aepcli renders :archive subcommand + boolean flag.
+	// 4. Custom method :archive -> aepcli renders :archive subcommand + single-quoted arg.
 	cliArchive, err := cliR.RenderSnippet(spec, bookRes.Custom["archive"], cliOpts)
 	require.NoError(t, err)
 	require.NotNil(t, cliArchive)
 	assert.Contains(t, cliArchive.Source, "aepcli bookstore book :archive dune")
 	assert.Contains(t, cliArchive.Source, "--publisher penguin")
 	assert.Contains(t, cliArchive.Source, "--force")
-	assert.Contains(t, cliArchive.Source, `--reason "Out of print"`)
+	assert.Contains(t, cliArchive.Source, `--reason 'Out of print'`)
+
+	// 5. POSIX shell quoting protects `$`, backticks, and single quotes; CSV quotes commas; empty arrays omitted.
+	trickyEx := &examples.OperationExample{
+		PathKey:    "/publishers/{publisher_id}/books",
+		HTTPMethod: "post",
+		MethodKind: examples.MethodCreate,
+		Resource:   bookRes.Create.Resource,
+		ResourceID: "it's-$19",
+		RequestBody: &examples.Value{
+			Kind: examples.ValueObject,
+			Fields: []examples.FieldValue{
+				{
+					Field: &model.Field{JSONName: "title"},
+					Value: &examples.Value{Kind: examples.ValueString, StringVal: "Cost $19.99 `now` & O'Neil"},
+				},
+				{
+					Field: &model.Field{JSONName: "tags"},
+					Value: &examples.Value{
+						Kind: examples.ValueArray,
+						Elements: []*examples.Value{
+							{Kind: examples.ValueString, StringVal: "sci-fi"},
+							{Kind: examples.ValueString, StringVal: "space, opera"},
+						},
+					},
+				},
+				{
+					Field: &model.Field{JSONName: "empty_tags"},
+					Value: &examples.Value{Kind: examples.ValueArray},
+				},
+			},
+		},
+	}
+	trickyCLI, err := cliR.RenderSnippet(spec, trickyEx, cliOpts)
+	require.NoError(t, err)
+	require.NotNil(t, trickyCLI)
+	assert.Contains(t, trickyCLI.Source, `--title 'Cost $19.99 `+"`now`"+` & O'\''Neil'`)
+	assert.Contains(t, trickyCLI.Source, `--tags 'sci-fi,"space, opera"'`)
+	assert.NotContains(t, trickyCLI.Source, `--empty_tags`)
+
+	// 6. Singleton (empty ResourceID) returns (nil, nil) for instance operations in aepcli.
+	singletonGet := &examples.OperationExample{
+		PathKey:    "/settings",
+		HTTPMethod: "get",
+		MethodKind: examples.MethodGet,
+		Resource:   bookRes.Get.Resource,
+		ResourceID: "",
+	}
+	singCLI, err := cliR.RenderSnippet(spec, singletonGet, cliOpts)
+	require.NoError(t, err)
+	assert.Nil(t, singCLI)
+
+	// 7. Non-POST custom method suppresses body flags in aepcli.
+	putCustom := &examples.OperationExample{
+		PathKey:      "/publishers/{publisher_id}/books/{book_id}:sync",
+		HTTPMethod:   "put",
+		MethodKind:   examples.MethodCustom,
+		Resource:     bookRes.Get.Resource,
+		ResourceID:   "dune",
+		CustomMethod: &model.CustomMethod{Name: "sync", HTTPMethod: "PUT"},
+		RequestBody:  bookRes.Custom["archive"].RequestBody,
+	}
+	putCustomCLI, err := cliR.RenderSnippet(spec, putCustom, cliOpts)
+	require.NoError(t, err)
+	require.NotNil(t, putCustomCLI)
+	assert.NotContains(t, putCustomCLI.Source, "--reason")
 }

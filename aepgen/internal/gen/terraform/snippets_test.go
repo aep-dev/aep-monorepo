@@ -233,10 +233,10 @@ func TestTerraformRenderSnippet(t *testing.T) {
 	require.NoError(t, err)
 	spec, err := model.Lower(loaded.API, loaded.OpenAPI)
 	require.NoError(t, err)
-	rawJSON, err := loaded.OpenAPIJSON()
+	oasDoc, err := loaded.OpenAPIDoc()
 	require.NoError(t, err)
 
-	catalog, err := examples.Build(spec, rawJSON, examples.BuildOptions{})
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{})
 	require.NoError(t, err)
 
 	g := terraform.Generator{}
@@ -300,4 +300,130 @@ func TestTerraformRenderSnippet(t *testing.T) {
 	require.NotNil(t, auditGet)
 	assert.Contains(t, auditGet.Source, `data "bookstore_audit_log" "log_1"`)
 	assert.Contains(t, auditGet.Source, `path = "audit-logs/log-1"`)
+}
+
+func TestTerraformSnippetReservedAttrsJSONEncodeAndHCLEscaping(t *testing.T) {
+	specYAML := `
+openapi: "3.1.0"
+info:
+  title: Edge Terraform API
+  version: "1.0.0"
+servers:
+  - url: https://edge.example.com
+paths:
+  /configs:
+    post:
+      operationId: CreateTopConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/config" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/config" }
+  /configs/{config_id}:
+    get:
+      operationId: GetTopConfig
+      parameters:
+        - name: config_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/config" }
+  /orgs/{org_id}/configs/{config_id}:
+    get:
+      operationId: GetOrgConfig
+      parameters:
+        - name: org_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: config_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/config" }
+components:
+  schemas:
+    org:
+      type: object
+      x-aep-resource:
+        type: edge.example.com/org
+        singular: org
+        plural: orgs
+        patterns:
+          - orgs/{org_id}
+      properties:
+        path: { type: string, readOnly: true }
+      example:
+        path: orgs/acme
+    config:
+      type: object
+      x-aep-resource:
+        type: edge.example.com/config
+        singular: config
+        plural: configs
+        patterns:
+          - configs/{config_id}
+          - orgs/{org_id}/configs/{config_id}
+      properties:
+        path: { type: string, readOnly: true }
+        timeouts: { type: string }
+        parent: { type: string }
+        template_str: { type: string }
+        matrix:
+          type: array
+          items:
+            type: array
+            items: { type: string }
+      examples:
+        - path: configs/main
+          timeouts: "should-be-filtered"
+          parent: "should-be-filtered"
+          template_str: "hello ${user} %{if ok}yes%{endif}"
+          matrix: [["${a}", "b"], ["%{c}"]]
+`
+	jsonBytes, err := yaml.YAMLToJSON([]byte(specYAML))
+	require.NoError(t, err)
+	loaded, err := loader.LoadBytes(jsonBytes, "edge-tf.json", loader.Options{})
+	require.NoError(t, err)
+	spec, err := model.Lower(loaded.API, loaded.OpenAPI)
+	require.NoError(t, err)
+	oasDoc, err := loaded.OpenAPIDoc()
+	require.NoError(t, err)
+
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{})
+	require.NoError(t, err)
+
+	createEx := catalog.ForOperation("/configs", "post")
+	require.NotNil(t, createEx)
+
+	g := terraform.Generator{}
+	snip, err := g.RenderSnippet(spec, createEx, examples.SnippetOptions{Provider: "edge"})
+	require.NoError(t, err)
+	require.NotNil(t, snip)
+
+	// 1. Multi-pattern required `parent` emitted as "" on top-level pattern.
+	assert.Contains(t, snip.Source, `parent       = ""`)
+	// 2. Reserved fields `timeouts` and writable `parent` filtered out.
+	assert.NotContains(t, snip.Source, `should-be-filtered`)
+	assert.NotContains(t, snip.Source, `timeouts`)
+	// 3. HCL2 template interpolation and directive escaping in strings.
+	assert.Contains(t, snip.Source, `template_str = "hello $${user} %%{if ok}yes%%{endif}"`)
+	// 4. Nested array (`[][]string` -> tfKindJSON) rendered via jsonencode(...) with HCL2 escaping.
+	assert.Contains(t, snip.Source, `matrix       = jsonencode([["$${a}","b"],["%%{c}"]])`)
 }

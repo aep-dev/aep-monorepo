@@ -364,10 +364,10 @@ func TestGoRenderSnippetAndCompileAgainstGeneratedSDK(t *testing.T) {
 	require.NoError(t, err)
 	spec, err := model.Lower(loaded.API, loaded.OpenAPI)
 	require.NoError(t, err)
-	rawJSON, err := loaded.OpenAPIJSON()
+	oasDoc, err := loaded.OpenAPIDoc()
 	require.NoError(t, err)
 
-	catalog, err := examples.Build(spec, rawJSON, examples.BuildOptions{})
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{})
 	require.NoError(t, err)
 	require.NotEmpty(t, catalog.Operations)
 
@@ -449,4 +449,203 @@ func TestGoRenderSnippetAndCompileAgainstGeneratedSDK(t *testing.T) {
 	)
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, "compiled Go snippets failed to build against generated SDK:\n%s", string(output))
+}
+
+func TestGoSnippetEdgeCasesCompile(t *testing.T) {
+	// Exercises:
+	// 1. Resource singular colliding with stdlib import `log` (must use `res` local var).
+	// 2. Multi-pattern resource with a top-level pattern (`ParentPath == ""` -> must pass `""`).
+	// 3. Array/map examples containing JSON `null` elements (must skip non-nillable `nil`).
+	edgeSpec := `
+openapi: "3.1.0"
+info:
+  title: Edge Case API
+  version: "1.0.0"
+servers:
+  - url: https://edge.example.com
+paths:
+  /logs:
+    get:
+      operationId: ListTopLogs
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/log" }
+    post:
+      operationId: CreateTopLog
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/log" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/log" }
+  /logs/{log_id}:
+    get:
+      operationId: GetTopLog
+      parameters:
+        - name: log_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/log" }
+  /projects/{project_id}/logs:
+    post:
+      operationId: CreateProjectLog
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/log" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/log" }
+  /projects/{project_id}/logs/{log_id}:
+    get:
+      operationId: GetProjectLog
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: log_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/log" }
+components:
+  schemas:
+    project:
+      type: object
+      x-aep-resource:
+        type: edge.example.com/project
+        singular: project
+        plural: projects
+        patterns:
+          - projects/{project_id}
+      properties:
+        path: { type: string, readOnly: true }
+      example:
+        path: projects/alpha
+    log:
+      type: object
+      x-aep-resource:
+        type: edge.example.com/log
+        singular: log
+        plural: logs
+        patterns:
+          - logs/{log_id}
+          - projects/{project_id}/logs/{log_id}
+      properties:
+        path: { type: string, readOnly: true }
+        labels:
+          type: array
+          items: { type: string }
+        counts:
+          type: object
+          additionalProperties: { type: integer, format: int32 }
+      examples:
+        - path: logs/root-1
+          labels: ["prod", null, "edge"]
+          counts:
+            errors: 2
+            empty: null
+        - path: projects/alpha/logs/p-1
+          labels: ["alpha"]
+`
+	jsonBytes, err := yaml.YAMLToJSON([]byte(edgeSpec))
+	require.NoError(t, err)
+	loaded, err := loader.LoadBytes(jsonBytes, "edge.json", loader.Options{})
+	require.NoError(t, err)
+	spec, err := model.Lower(loaded.API, loaded.OpenAPI)
+	require.NoError(t, err)
+	oasDoc, err := loaded.OpenAPIDoc()
+	require.NoError(t, err)
+
+	catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{})
+	require.NoError(t, err)
+
+	// Verify both patterns were projected.
+	topCreate := catalog.ForOperation("/logs", "post")
+	projCreate := catalog.ForOperation("/projects/{project_id}/logs", "post")
+	require.NotNil(t, topCreate)
+	require.NotNil(t, projCreate)
+
+	const modPath = "example.com/edgeapi"
+	outDir := t.TempDir()
+	g := golang.Generator{}
+	files, err := g.Generate(spec, gen.Options{Module: modPath, Package: "edgeapi"})
+	require.NoError(t, err)
+	_, err = manifest.Write(outDir, files, manifest.WriteOptions{Target: "go"})
+	require.NoError(t, err)
+
+	// Spot-check top-level multi-pattern Create uses safe var name `res`, passes `""` parent, and skips nil elements.
+	topSnip, err := g.RenderSnippet(spec, topCreate, examples.SnippetOptions{
+		Module:  modPath,
+		Package: "edgeapi",
+		Mode:    examples.SnippetModeCall,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, topSnip)
+	assert.Contains(t, topSnip.Source, `res, err := client.Logs.Create(ctx, ""`)
+	assert.NotContains(t, topSnip.Source, "log, err :=")
+	assert.Contains(t, topSnip.Source, `[]string{"prod", "edge"}`)
+	assert.Contains(t, topSnip.Source, `map[string]int32{"errors": 2}`)
+	assert.NotContains(t, topSnip.Source, `"empty"`)
+
+	for i, op := range catalog.Operations {
+		snip, err := g.RenderSnippet(spec, op, examples.SnippetOptions{
+			Module:  modPath,
+			Package: "edgeapi",
+			Mode:    examples.SnippetModeStandalone,
+		})
+		require.NoError(t, err)
+		if snip == nil {
+			continue
+		}
+		cmdDir := filepath.Join(outDir, "cmd", fmt.Sprintf("edge%02d", i))
+		require.NoError(t, os.MkdirAll(cmdDir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(cmdDir, "main.go"), []byte(snip.Source), 0o644))
+	}
+
+	goBin := findGoBinary(t)
+	cmd := exec.Command(goBin, "build", "./...")
+	cmd.Dir = outDir
+	cmd.Env = append(os.Environ(),
+		"GOWORK=off",
+		"GOPROXY=off",
+		"GOCACHE="+t.TempDir(),
+		"GOPATH="+t.TempDir(),
+	)
+	output, err := cmd.CombinedOutput()
+	require.NoError(t, err, "edge-case Go snippets failed to compile:\n%s", string(output))
 }

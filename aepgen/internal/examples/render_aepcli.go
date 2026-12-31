@@ -5,26 +5,25 @@ import (
 	"fmt"
 	"strings"
 
+	aepcli "github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/cli"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
 )
 
-// AEPCLIRenderer renders OperationExamples as aepcli commands matching the
-// Cobra subcommand and flag conventions of aepcli/internal/service.
+// AEPCLIRenderer renders OperationExamples as aepcli commands using the shared
+// gating, flag naming, schema classification, and CSV rules from aep-lib-go/pkg/cli.
 type AEPCLIRenderer struct{}
 
 func (AEPCLIRenderer) Name() string { return "aepcli" }
 
 // RenderSnippet translates ex into an aepcli shell command. Returns (nil, nil)
-// for operations not exposed by aepcli (such as Apply/PUT, collection custom
-// methods, or the AEP-151 operation resource).
+// for operations not exposed by aepcli (Apply/PUT, collection custom methods,
+// singleton instance operations without a resource ID, or AEP-151 operations).
 func (AEPCLIRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, opts SnippetOptions) (*Snippet, error) {
 	if spec == nil || ex == nil || ex.Resource == nil || ex.Resource.IsOperation {
 		return nil, nil
 	}
-	if ex.MethodKind == MethodApply {
-		return nil, nil
-	}
-	if ex.MethodKind == MethodCustom && (ex.CustomMethod == nil || ex.CustomMethod.IsCollection) {
+	isCollectionCustom := ex.MethodKind == MethodCustom && (ex.CustomMethod == nil || ex.CustomMethod.IsCollection)
+	if !aepcli.SupportsMethod(string(ex.MethodKind), isCollectionCustom, ex.ResourceID != "") {
 		return nil, nil
 	}
 
@@ -57,14 +56,15 @@ func (AEPCLIRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, opts
 	}
 
 	var flags []string
-	// Parent flags strip trailing "_id" per aepcli/internal/service/resource_definition.go.
 	for _, pa := range ex.ParentArgs {
-		flagName := strings.TrimSuffix(pa.Param.RawName, "_id")
+		flagName := aepcli.ParentFlagName(pa.Param.RawName)
 		flags = append(flags, fmt.Sprintf("--%s %s", flagName, shellQuoteIfNeeded(pa.Value)))
 	}
 
-	// Body field flags for Create, Update, and POST Custom methods.
-	if ex.RequestBody != nil && ex.RequestBody.Kind == ValueObject {
+	// Body field flags for Create, Update, and POST Custom methods (per aep-lib-go/pkg/cli).
+	emitBodyFlags := ex.MethodKind == MethodCreate || ex.MethodKind == MethodUpdate ||
+		(ex.MethodKind == MethodCustom && ex.CustomMethod != nil && aepcli.CustomMethodSupportsBodyFlags(ex.CustomMethod.HTTPMethod))
+	if emitBodyFlags && ex.RequestBody != nil && ex.RequestBody.Kind == ValueObject {
 		for _, fv := range ex.RequestBody.Fields {
 			if fv.Field == nil || fv.Value == nil || fv.Value.Kind == ValueNull {
 				continue
@@ -79,30 +79,31 @@ func (AEPCLIRenderer) RenderSnippet(spec *model.Spec, ex *OperationExample, opts
 		}
 	}
 
+	var lines []string
 	if len(flags) == 0 {
-		return &Snippet{
-			Lang:   "shell",
-			Label:  "aepcli",
-			Source: head,
-		}, nil
-	}
-
-	var sb strings.Builder
-	sb.WriteString(head)
-	for _, f := range flags {
-		sb.WriteString(" \\\n  ")
-		sb.WriteString(f)
+		lines = append(lines, head)
+	} else {
+		lines = append(lines, head+" \\")
+		for i, f := range flags {
+			suffix := " \\"
+			if i == len(flags)-1 {
+				suffix = ""
+			}
+			lines = append(lines, "  "+f+suffix)
+		}
 	}
 
 	return &Snippet{
 		Lang:   "shell",
 		Label:  "aepcli",
-		Source: sb.String(),
+		Source: strings.Join(lines, "\n"),
 	}, nil
 }
 
 func formatCLIFieldFlag(name string, v *Value) (string, bool, error) {
 	switch v.Kind {
+	case ValueNull:
+		return "", false, nil
 	case ValueString:
 		return fmt.Sprintf("--%s %s", name, shellQuoteIfNeeded(v.StringVal)), true, nil
 	case ValueInt:
@@ -110,56 +111,102 @@ func formatCLIFieldFlag(name string, v *Value) (string, bool, error) {
 	case ValueFloat:
 		return fmt.Sprintf("--%s %g", name, v.FloatVal), true, nil
 	case ValueBool:
-		return fmt.Sprintf("--%s=%t", name, v.BoolVal), true, nil
+		if v.BoolVal {
+			return "--" + name, true, nil
+		}
+		return fmt.Sprintf("--%s=false", name), true, nil
 	case ValueEnum:
 		return fmt.Sprintf("--%s %s", name, shellQuoteIfNeeded(fmt.Sprintf("%v", v.EnumRaw))), true, nil
 	case ValueArray:
-		// Scalar arrays use CSV syntax (aepcli ArrayFlag); object arrays use compact JSON.
-		allScalar := true
-		parts := make([]string, 0, len(v.Elements))
-		for _, elem := range v.Elements {
-			if elem == nil {
-				continue
-			}
-			switch elem.Kind {
-			case ValueString, ValueInt, ValueFloat, ValueBool, ValueEnum:
-				parts = append(parts, scalarToString(elem))
-			default:
-				allScalar = false
-			}
+		if len(v.Elements) == 0 {
+			// Empty CSV fails csv.NewReader with io.EOF; omit empty array flags.
+			return "", false, nil
 		}
-		if allScalar {
-			return fmt.Sprintf("--%s %s", name, shellQuoteIfNeeded(strings.Join(parts, ","))), true, nil
+		// Match aep-lib-go/pkg/cli.SchemaFieldFlagKind: scalar arrays use RFC 4180 CSV,
+		// while arrays of objects/nested arrays use JSONFlag.
+		if isScalarArrayValue(v) {
+			parts := make([]string, 0, len(v.Elements))
+			for _, el := range v.Elements {
+				if el == nil || el.Kind == ValueNull {
+					continue
+				}
+				switch el.Kind {
+				case ValueString:
+					parts = append(parts, el.StringVal)
+				case ValueInt:
+					parts = append(parts, fmt.Sprintf("%d", el.IntVal))
+				case ValueFloat:
+					parts = append(parts, fmt.Sprintf("%g", el.FloatVal))
+				case ValueBool:
+					parts = append(parts, fmt.Sprintf("%t", el.BoolVal))
+				case ValueEnum:
+					parts = append(parts, fmt.Sprintf("%v", el.EnumRaw))
+				}
+			}
+			encoded, ok, err := aepcli.FormatCSVArray(parts)
+			if err != nil || !ok {
+				return "", false, err
+			}
+			return fmt.Sprintf("--%s %s", name, shellQuoteIfNeeded(encoded)), true, nil
 		}
-		jb, err := json.Marshal(v.ToJSONValue())
+		b, err := json.Marshal(v.ToJSONValue())
 		if err != nil {
 			return "", false, err
 		}
-		return fmt.Sprintf("--%s '%s'", name, strings.ReplaceAll(string(jb), "'", `'\''`)), true, nil
+		return fmt.Sprintf("--%s %s", name, shellSingleQuote(string(b))), true, nil
 	case ValueObject, ValueMap, ValueRawJSON:
-		jb, err := json.Marshal(v.ToJSONValue())
+		b, err := json.Marshal(v.ToJSONValue())
 		if err != nil {
 			return "", false, err
 		}
-		return fmt.Sprintf("--%s '%s'", name, strings.ReplaceAll(string(jb), "'", `'\''`)), true, nil
+		return fmt.Sprintf("--%s %s", name, shellSingleQuote(string(b))), true, nil
 	default:
 		return "", false, nil
 	}
 }
 
-func shellQuoteIfNeeded(s string) string {
-	if s == "" {
-		return `""`
+func isScalarArrayValue(v *Value) bool {
+	if v == nil {
+		return false
 	}
-	safe := true
-	for _, r := range s {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' || r == '/' || r == ':' || r == ',') {
-			safe = false
-			break
+	if v.Type != nil && v.Type.Elem != nil {
+		switch v.Type.Elem.Kind {
+		case model.TypeString, model.TypeInt32, model.TypeInt64, model.TypeFloat32, model.TypeFloat64, model.TypeBool, model.TypeEnum:
+			return true
+		default:
+			return false
 		}
 	}
-	if safe {
-		return s
+	for _, el := range v.Elements {
+		if el == nil || el.Kind == ValueNull {
+			continue
+		}
+		switch el.Kind {
+		case ValueString, ValueInt, ValueFloat, ValueBool, ValueEnum:
+		default:
+			return false
+		}
 	}
-	return fmt.Sprintf("%q", s)
+	return true
+}
+
+// shellQuoteIfNeeded returns s verbatim when it consists only of shell-safe
+// literal characters, or POSIX single-quoted otherwise.
+func shellQuoteIfNeeded(s string) string {
+	if s == "" {
+		return "''"
+	}
+	for _, r := range s {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '-' || r == '_' || r == '.' || r == '/' || r == ':' || r == ',' || r == '@') {
+			return shellSingleQuote(s)
+		}
+	}
+	return s
+}
+
+// shellSingleQuote produces a POSIX shell single-quoted literal safe against
+// `$`, backtick, and backslash expansion.
+func shellSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

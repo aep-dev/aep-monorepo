@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/api"
+	aepcli "github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/cli"
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/constants"
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/spf13/cobra"
@@ -25,11 +26,7 @@ func ExecuteResourceCommand(r *api.Resource, args []string) (*http.Request, stri
 	patternElems := r.PatternElems()
 	for i < len(patternElems)-1 {
 		p := patternElems[i]
-		flagName := p[1 : len(p)-1] // extract content between braces
-		// Strip "_id" suffix if present to make flag names cleaner
-		if strings.HasSuffix(flagName, "_id") {
-			flagName = strings.TrimSuffix(flagName, "_id")
-		}
+		flagName := aepcli.ParentFlagName(p)
 		var flagValue string
 		parents = append(parents, &flagValue)
 		c.PersistentFlags().StringVar(&flagValue, flagName, "", fmt.Sprintf("The %v of the resource", flagName))
@@ -211,7 +208,7 @@ func ExecuteResourceCommand(r *api.Resource, args []string) (*http.Request, stri
 			Run: func(cmd *cobra.Command, args []string) {
 				id := args[0]
 				p := withPrefix(fmt.Sprintf("/%s:%s", id, cm.Name))
-				if cm.Method == "POST" {
+				if aepcli.CustomMethodSupportsBodyFlags(cm.Method) {
 					jsonBody, inner_err := generateJsonPayload(cmd, customArgs)
 					if inner_err != nil {
 						slog.Error(fmt.Sprintf("unable to create json body for custom method: %v", inner_err))
@@ -223,7 +220,7 @@ func ExecuteResourceCommand(r *api.Resource, args []string) (*http.Request, stri
 			},
 		}
 
-		if cm.Method == "POST" {
+		if aepcli.CustomMethodSupportsBodyFlags(cm.Method) {
 			customArgs["data"] = &customDataContent
 			customCmd.Flags().Var(&DataFlag{&customDataContent}, "@data", "Read resource data from JSON file")
 			addSchemaFlags(customCmd, *cm.Request, customArgs)
@@ -261,36 +258,32 @@ func addSchemaFlags(c *cobra.Command, schema openapi.Schema, args map[string]int
 		if prop.ReadOnly {
 			continue
 		}
-		switch prop.Type {
-		case "string":
+		if prop.Type == "array" && prop.Items == nil {
+			return fmt.Errorf("items is required for array type, not found for field %v", name)
+		}
+		switch aepcli.SchemaFieldFlagKind(prop) {
+		case aepcli.FlagString:
 			var value string
 			args[name] = &value
 			c.Flags().StringVar(&value, name, "", description)
-		case "integer":
+		case aepcli.FlagInt:
 			var value int
 			args[name] = &value
 			c.Flags().IntVar(&value, name, 0, description)
-		case "number":
+		case aepcli.FlagFloat:
 			var value float64
 			args[name] = &value
 			c.Flags().Float64Var(&value, name, 0, description)
-		case "boolean":
+		case aepcli.FlagBool:
 			var value bool
 			args[name] = &value
 			c.Flags().BoolVar(&value, name, false, description)
-		case "array":
-			if prop.Items == nil {
-				return fmt.Errorf("items is required for array type, not found for field %v", name)
-			}
+		case aepcli.FlagArray:
 			var value []interface{}
 			args[name] = &value
 			c.Flags().Var(&ArrayFlag{&value, prop.Items.Type}, name, description)
-		case "object":
-			var parsedValue map[string]interface{}
-			args[name] = &parsedValue
-			c.Flags().Var(&JSONFlag{&parsedValue}, name, description)
 		default:
-			var parsedValue map[string]interface{}
+			var parsedValue interface{}
 			args[name] = &parsedValue
 			c.Flags().Var(&JSONFlag{&parsedValue}, name, description)
 		}

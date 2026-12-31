@@ -173,8 +173,19 @@ type RequestBody struct {
 	Schema *Schema `json:"schema,omitempty"`
 }
 
+// Example represents an OpenAPI 3.x Example Object or local $ref to components.examples.
+type Example struct {
+	Ref           string          `json:"$ref,omitempty"`
+	Summary       string          `json:"summary,omitempty"`
+	Description   string          `json:"description,omitempty"`
+	Value         json.RawMessage `json:"value,omitempty"`
+	ExternalValue string          `json:"externalValue,omitempty"`
+}
+
 type MediaType struct {
-	Schema *Schema `json:"schema,omitempty"`
+	Schema   *Schema            `json:"schema,omitempty"`
+	Example  json.RawMessage    `json:"example,omitempty"`
+	Examples map[string]Example `json:"examples,omitempty"`
 }
 
 type Discriminator struct {
@@ -207,11 +218,13 @@ type Schema struct {
 	AllOf         []Schema       `json:"allOf,omitempty"`
 	Discriminator *Discriminator `json:"discriminator,omitempty"`
 
-	// Enums, defaults, nullability, and lifecycle
-	Enum       []any           `json:"enum,omitempty"`
-	Default    json.RawMessage `json:"default,omitempty"`
-	Nullable   bool            `json:"nullable,omitempty"`
-	Deprecated bool            `json:"deprecated,omitempty"`
+	// Enums, defaults, examples, nullability, and lifecycle
+	Enum       []any             `json:"enum,omitempty"`
+	Default    json.RawMessage   `json:"default,omitempty"`
+	Example    json.RawMessage   `json:"example,omitempty"`
+	Examples   []json.RawMessage `json:"examples,omitempty"`
+	Nullable   bool              `json:"nullable,omitempty"`
+	Deprecated bool              `json:"deprecated,omitempty"`
 
 	// Validation constraints
 	MinLength   *int     `json:"minLength,omitempty"`
@@ -262,6 +275,7 @@ type Properties map[string]Schema
 
 type Components struct {
 	Schemas         map[string]Schema         `json:"schemas"`
+	Examples        map[string]Example        `json:"examples,omitempty"`
 	SecuritySchemes map[string]SecurityScheme `json:"securitySchemes,omitempty"`
 }
 

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/diagnostics"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/docs/overlay"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/gen"
@@ -52,7 +54,7 @@ func newDocsOverlayCommand() *cobra.Command {
 		Short: "Generate an OpenAPI Overlay v1.0.0 enriching an AEP spec for documentation platforms",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			normalizedPrefix := overlay.NormalizePathPrefix(pathPrefix)
+			normalizedPrefix := openapi.NormalizePathPrefix(pathPrefix)
 			loaded, err := loader.Load(args[0], loader.Options{
 				ServerURL:  serverURL,
 				PathPrefix: normalizedPrefix,
@@ -67,6 +69,10 @@ func newDocsOverlayCommand() *cobra.Command {
 			rawOpenAPIJSON, err := loaded.OpenAPIJSON()
 			if err != nil {
 				return fmt.Errorf("obtaining OpenAPI JSON: %w", err)
+			}
+			oasDoc, err := loaded.OpenAPIDoc()
+			if err != nil {
+				return fmt.Errorf("obtaining OpenAPI document: %w", err)
 			}
 
 			overlayPrefix := ""
@@ -120,6 +126,7 @@ func newDocsOverlayCommand() *cobra.Command {
 			res, err := overlay.Generate(spec, rawOpenAPIJSON, overlay.Options{
 				OASVersion:               oasVersion,
 				PathPrefix:               overlayPrefix,
+				OpenAPI:                  oasDoc,
 				DisableBadges:            disableBadges,
 				DisableDescriptions:      disableDescriptions,
 				DisableSchemaAnnotations: disableSchemaAnnotations,
@@ -203,7 +210,7 @@ func newDocsExamplesCommand() *cobra.Command {
 		Short: "Extract and inspect the canonical Example IR JSON from human-authored OpenAPI examples",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			normalizedPrefix := overlay.NormalizePathPrefix(pathPrefix)
+			normalizedPrefix := openapi.NormalizePathPrefix(pathPrefix)
 			loaded, err := loader.Load(args[0], loader.Options{
 				ServerURL:  serverURL,
 				PathPrefix: normalizedPrefix,
@@ -215,9 +222,9 @@ func newDocsExamplesCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rawOpenAPIJSON, err := loaded.OpenAPIJSON()
+			oasDoc, err := loaded.OpenAPIDoc()
 			if err != nil {
-				return fmt.Errorf("obtaining OpenAPI JSON: %w", err)
+				return fmt.Errorf("obtaining OpenAPI document: %w", err)
 			}
 
 			examplePrefix := ""
@@ -225,7 +232,7 @@ func newDocsExamplesCommand() *cobra.Command {
 				examplePrefix = normalizedPrefix
 			}
 
-			catalog, err := examples.Build(spec, rawOpenAPIJSON, examples.BuildOptions{
+			catalog, err := examples.Build(spec, oasDoc, examples.BuildOptions{
 				PathPrefix: examplePrefix,
 			})
 			if err != nil {
@@ -260,21 +267,9 @@ func newDocsExamplesCommand() *cobra.Command {
 	return cmd
 }
 
-func writeDiagnostics(w io.Writer, diags []examples.Diagnostic) {
+func writeDiagnostics(w io.Writer, diags []diagnostics.Diagnostic) {
 	for _, d := range diags {
-		scope := d.Resource
-		if d.Path != "" {
-			if scope != "" {
-				scope += " " + d.Path
-			} else {
-				scope = d.Path
-			}
-		}
-		if scope != "" {
-			fmt.Fprintf(w, "%s [%s]: %s\n", d.Severity, scope, d.Message)
-		} else {
-			fmt.Fprintf(w, "%s: %s\n", d.Severity, d.Message)
-		}
+		fmt.Fprintln(w, d.String())
 	}
 }
 

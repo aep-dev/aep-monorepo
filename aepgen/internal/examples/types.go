@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/diagnostics"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
 )
 
@@ -111,7 +113,7 @@ func (v *Value) ToJSONValue() any {
 		if len(v.RawJSON) == 0 {
 			return nil
 		}
-		val, err := decodeJSONValue(v.RawJSON)
+		val, err := openapi.DecodeJSONValue(v.RawJSON)
 		if err != nil {
 			return string(v.RawJSON)
 		}
@@ -220,22 +222,6 @@ type ResourceExamples struct {
 	Custom              map[string]*OperationExample
 }
 
-// DiagnosticSeverity classifies a Catalog diagnostic.
-type DiagnosticSeverity string
-
-const (
-	SeverityWarning DiagnosticSeverity = "warning"
-	SeverityError   DiagnosticSeverity = "error"
-)
-
-// Diagnostic reports a missing, invalid, or mismatched human-authored example.
-type Diagnostic struct {
-	Severity DiagnosticSeverity `json:"severity"`
-	Resource string             `json:"resource,omitempty"`
-	Path     string             `json:"path,omitempty"`
-	Message  string             `json:"message"`
-}
-
 // Catalog is the complete, deterministic Example IR produced by Build.
 type Catalog struct {
 	// Spec is the lowered *model.Spec the examples were bound against.
@@ -243,7 +229,7 @@ type Catalog struct {
 	// Operations lists all projected OperationExamples in deterministic order.
 	Operations []*OperationExample `json:"operations"`
 	// Diagnostics lists any warnings or errors encountered while extracting or validating examples.
-	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	Diagnostics []diagnostics.Diagnostic `json:"diagnostics,omitempty"`
 
 	byOp       map[string]*OperationExample
 	byResource map[string]*ResourceExamples
