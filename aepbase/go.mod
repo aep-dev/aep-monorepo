@@ -3,7 +3,7 @@ module github.com/aep-dev/aep-monorepo/aepbase
 go 1.25.0
 
 require (
-	github.com/aep-dev/aep-monorepo/aep-lib-go v0.0.0-20261231012408-787d377acd23
+	github.com/aep-dev/aep-monorepo/aep-lib-go v0.0.0-20261231032524-cf03597a2d53
 	github.com/ghodss/yaml v1.0.0
 	github.com/google/cel-go v0.22.1
 	github.com/ncruces/go-sqlite3 v0.34.0
