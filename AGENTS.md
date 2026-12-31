@@ -5,6 +5,7 @@
 - All changes must be made via a pull request rather than committing directly to the main branch.
 - Always run all tests locally using `bazel test //...` (or `just test`) and verify checks pass with `bazel run //:check` (or `just check`) before pushing changes or creating/updating a pull request.
 - All changes must pass tests across all modules using `bazel test //...` (or `just test`).
+- Consolidate and reuse shared AEP, OpenAPI, CLI, and diagnostic primitives in [aep-lib-go](aep-lib-go) rather than duplicating parsing, traversal, gating, or validation logic across tools and generators (`aepgen`, `aepcli`, `aepbase`, etc.).
 - If modifying shared libraries like [aep-lib-go](aep-lib-go), run `bazel run //:fix` (or `just fix`) to ensure dependent modules and Bazel files are synchronized, and verify with `bazel run //:check` (or `just check`).
 - If adding or changing Go files/packages, run `bazel run //:gazelle` (or `just gazelle`) to regenerate/update Bazel BUILD definitions.
 

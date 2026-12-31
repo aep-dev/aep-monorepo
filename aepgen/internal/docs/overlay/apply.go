@@ -1,7 +1,6 @@
 package overlay
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -9,6 +8,8 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 )
 
 type pathSegment struct {
@@ -101,16 +102,12 @@ func ApplyToMap(baseOpenAPIJSON []byte, doc *Document) (map[string]any, error) {
 }
 
 // decodeJSONMap decodes JSON bytes into a map[string]any while preserving exact
-// int64 values (avoiding float64 scientific notation such as 1e+06 in YAML and
-// precision loss for integers > 2^53).
+// int64 values via aep-lib-go/pkg/openapi.DecodeJSONValue.
 func decodeJSONMap(data []byte) (map[string]any, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var raw any
-	if err := dec.Decode(&raw); err != nil {
+	converted, err := openapi.DecodeJSONValue(data)
+	if err != nil {
 		return nil, err
 	}
-	converted := normalizeJSONNumbers(raw)
 	if converted == nil {
 		return nil, nil
 	}
@@ -119,36 +116,6 @@ func decodeJSONMap(data []byte) (map[string]any, error) {
 		return nil, fmt.Errorf("expected JSON object at root")
 	}
 	return m, nil
-}
-
-func normalizeJSONNumbers(v any) any {
-	switch x := v.(type) {
-	case json.Number:
-		s := x.String()
-		if !strings.ContainsAny(s, ".eE") {
-			if iv, err := x.Int64(); err == nil {
-				return iv
-			}
-		}
-		if fv, err := x.Float64(); err == nil {
-			return fv
-		}
-		return s
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, val := range x {
-			out[k] = normalizeJSONNumbers(val)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, val := range x {
-			out[i] = normalizeJSONNumbers(val)
-		}
-		return out
-	default:
-		return v
-	}
 }
 
 func normalizeGenericMap(in map[string]any) (map[string]any, error) {

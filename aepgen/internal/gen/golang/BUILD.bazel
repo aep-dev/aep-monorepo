@@ -8,6 +8,7 @@ go_library(
         "render_resource.go",
         "render_types.go",
         "runtime_src.go",
+        "snippets.go",
         "templates.go",
     ],
     embedsrcs = [
@@ -27,6 +28,7 @@ go_library(
     importpath = "github.com/aep-dev/aep-monorepo/aepgen/internal/gen/golang",
     visibility = ["//aepgen:__subpackages__"],
     deps = [
+        "//aepgen/internal/examples",
         "//aepgen/internal/gen",
         "//aepgen/internal/manifest",
         "//aepgen/internal/model",
@@ -39,6 +41,7 @@ go_test(
     srcs = [
         "e2e_test.go",
         "generator_test.go",
+        "snippets_test.go",
     ],
     data = ["@rules_go//go"],  # keep
     embed = [":golang"],
@@ -48,10 +51,12 @@ go_test(
         "//aep-lib-go/pkg/openapi",
         "//aepbase/pkg/aepbase",
         "//aepbase/pkg/aepbasetest",
+        "//aepgen/internal/examples",
         "//aepgen/internal/gen",
         "//aepgen/internal/loader",
         "//aepgen/internal/manifest",
         "//aepgen/internal/model",
+        "@com_github_ghodss_yaml//:yaml",
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",
     ],

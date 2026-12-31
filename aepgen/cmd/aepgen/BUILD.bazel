@@ -10,8 +10,11 @@ go_library(
     importpath = "github.com/aep-dev/aep-monorepo/aepgen/cmd/aepgen",
     visibility = ["//visibility:private"],
     deps = [
+        "//aep-lib-go/pkg/diagnostics",
+        "//aep-lib-go/pkg/openapi",
         "//aepgen/internal/config",
         "//aepgen/internal/docs/overlay",
+        "//aepgen/internal/examples",
         "//aepgen/internal/gen",
         "//aepgen/internal/gen/golang",
         "//aepgen/internal/gen/terraform",

@@ -185,12 +185,15 @@ aepgen docs overlay spec.yaml \
 
 ## 6. Phased Implementation Plan
 
-1. **PR 1 (this PR) — Structural Overlay Engine & CLI:**
+1. **PR 1 (merged in #30) — Structural Overlay Engine & CLI:**
    - Design document (`DESIGN/2026-12-27-openapi-docs-overlay.md`).
    - Preserve raw OpenAPI JSON in `aepgen/internal/loader` so overlays inspect and merge cleanly without losing unmodeled OpenAPI fields.
-   - Implement `aepgen/internal/docs/overlay` covering Passes 1–3 (operation summaries, nested OAS 3.2 / 3.1 resource navigation, semantic badges, schema property behavior/reference/order annotations, and non-destructive Markdown behavioral callouts) plus an in-process OpenAPI Overlay v1.0.0 applier (`--merged`).
+   - Implement `aepgen/internal/docs/overlay` covering Passes 1–3 (operation summaries, nested OAS 3.2 / 3.1 resource navigation, semantic badges, schema property behavior/reference/order annotations including `allOf`, and non-destructive Markdown behavioral callouts) plus an in-process OpenAPI Overlay v1.0.0 applier (`--merged`).
    - Add `aepgen docs overlay` CLI command and full unit/integration tests.
-2. **PR 2 (follow-up) — Human-Authored Resource Examples & `x-codeSamples`:**
-   - Extract human-authored examples from standard OpenAPI `components.schemas.<resource>.examples` / `.example` and operation-level `requestBody` examples.
-   - Build language-agnostic `SampleCall` projections (Pass 4 projected JSON examples + Pass 5 `x-codeSamples` for `curl`, Go SDK, `aepcli`, and Terraform HCL) plus `--strict` diagnostics and Go snippet compile-check tests.
+2. **PR 2a — Example IR, Pluggable `SnippetRenderer`s, and Overlay Passes 4 & 5:**
+   - See [DESIGN/2026-12-27-examples-ir.md](2026-12-27-examples-ir.md).
+   - Extract human-authored examples from standard OpenAPI `components.schemas.<resource>.examples` / `.example` and operation-level `requestBody` examples into a typed, deterministic `*examples.Catalog` IR.
+   - Implement `SnippetRenderer` on `gen/golang` and `gen/terraform` plus built-in `curl` and `aepcli` renderers, wire Passes 4 & 5 into `docs/overlay` + CLI (`--go-module`, `--cli`, `--terraform`, `--strict`, `aepgen docs examples`), and compile-check generated Go snippets against the generated Go SDK.
+3. **PR 2b — Wire Example IR Into Client Library Docs:**
+   - Pass `*examples.Catalog` via `gen.Options.Examples` into `gen/golang` (`README.md`, `SKILL.md`) and `gen/terraform` (`docs/`, `examples/*.tf`, `import.sh`, `README.md`, `SKILL.md`).
 

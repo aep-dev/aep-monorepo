@@ -1,11 +1,11 @@
 package service
 
 import (
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"os"
-	"strings"
+
+	aepcli "github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/cli"
 )
 
 type JSONFlag struct {
@@ -42,8 +42,7 @@ func (f *ArrayFlag) String() string {
 }
 
 func (f *ArrayFlag) Set(v string) error {
-	r := csv.NewReader(strings.NewReader(v))
-	record, err := r.Read()
+	record, err := aepcli.ParseCSVArray(v)
 	if err != nil {
 		return err
 	}

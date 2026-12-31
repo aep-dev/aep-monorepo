@@ -234,8 +234,10 @@ func buildPathHydrationView(r *model.Resource, layout resourceLayout, targetVar 
 func multiPatternParentRegex(r *model.Resource) string {
 	var alts []string
 	seen := map[string]bool{}
+	hasTopLevel := false
 	for _, pat := range r.Patterns {
 		if len(pat.Segments) < 4 {
+			hasTopLevel = true
 			continue
 		}
 		parentSegs := pat.Segments[:len(pat.Segments)-2]
@@ -254,7 +256,13 @@ func multiPatternParentRegex(r *model.Resource) string {
 		}
 	}
 	if len(alts) == 0 {
+		if hasTopLevel {
+			return `^$`
+		}
 		return `^.+$`
+	}
+	if hasTopLevel {
+		return fmt.Sprintf(`^(?:|%s)$`, strings.Join(alts, "|"))
 	}
 	return fmt.Sprintf(`^(?:%s)$`, strings.Join(alts, "|"))
 }
