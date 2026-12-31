@@ -1,0 +1,53 @@
+name: aep-explorer Release
+
+on:
+  push:
+    tags:
+      - 'aep-explorer/v*'
+
+permissions:
+  id-token: write # Required for npm trusted publishing (OIDC) and provenance
+  contents: read
+
+jobs:
+  publish:
+    name: Test & Publish npm Package
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aep-explorer
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24' # Bundles npm >= 11.5.1 required for OIDC trusted publishing
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Test
+        run: npm test -- --run
+
+      - name: Build
+        run: npm run build
+
+      - name: Set package version from git tag
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#aep-explorer/v}"
+          if [ -z "${TAG_VERSION}" ] || [ "${TAG_VERSION}" = "${GITHUB_REF_NAME}" ]; then
+            echo "Error: unexpected tag format: ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          npm version "${TAG_VERSION}" --no-git-tag-version --allow-same-version
+
+      - name: Publish to npm
+        run: npm publish --provenance --access public
