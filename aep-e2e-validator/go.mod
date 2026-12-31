@@ -3,7 +3,7 @@ module github.com/aep-dev/aep-monorepo/aep-e2e-validator
 go 1.25.0
 
 require (
-	github.com/aep-dev/aep-monorepo/aep-lib-go v0.0.0-20261201212437-246be9fec4dd
+	github.com/aep-dev/aep-monorepo/aep-lib-go v0.0.0-20261231012408-787d377acd23
 	github.com/aep-dev/aep-monorepo/aepbase v0.0.0-20261027053501-033aa500b9d3
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/muesli/termenv v0.16.0
