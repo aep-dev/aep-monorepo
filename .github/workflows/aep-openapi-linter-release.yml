@@ -34,14 +34,14 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Verify tag matches package.json version
+      - name: Set package version from git tag
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#aep-openapi-linter/v}"
-          PKG_VERSION="$(node -p "require('./package.json').version")"
-          if [ "${TAG_VERSION}" != "${PKG_VERSION}" ]; then
-            echo "Error: tag version (${TAG_VERSION}) does not match package.json version (${PKG_VERSION})" >&2
+          if [ -z "${TAG_VERSION}" ] || [ "${TAG_VERSION}" = "${GITHUB_REF_NAME}" ]; then
+            echo "Error: unexpected tag format: ${GITHUB_REF_NAME}" >&2
             exit 1
           fi
+          npm version "${TAG_VERSION}" --no-git-tag-version --allow-same-version
 
       - name: Publish to npm
         run: npm publish --provenance --access public
