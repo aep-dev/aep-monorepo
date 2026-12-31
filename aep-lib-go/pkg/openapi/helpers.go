@@ -258,12 +258,18 @@ func (o *OpenAPI) ExtractOperationRequestExample(op *Operation, allowSchemaFallb
 	return nil
 }
 
-// PreferredRequestContentType returns the preferred media type on op.RequestBody
-// (favoring application/merge-patch+json, then application/json, then first
-// sorted key), or fallback when none is declared.
+// PreferredRequestContentType returns the preferred media type on op.RequestBody,
+// preferring fallback when it is explicitly declared on op, then falling back
+// to OrderedMediaTypes (application/merge-patch+json, application/json, sorted
+// others), or fallback when none is declared.
 func (o *OpenAPI) PreferredRequestContentType(op *Operation, fallback string) string {
 	if op == nil || op.RequestBody == nil || len(op.RequestBody.Content) == 0 {
 		return fallback
+	}
+	if fallback != "" {
+		if _, ok := op.RequestBody.Content[fallback]; ok {
+			return fallback
+		}
 	}
 	ordered := OrderedMediaTypes(op.RequestBody.Content)
 	if len(ordered) == 0 {
@@ -272,12 +278,18 @@ func (o *OpenAPI) PreferredRequestContentType(op *Operation, fallback string) st
 	return ordered[0]
 }
 
-// PreferredSuccessStatus returns the first deterministic 2xx response status
-// code declared on op (favoring 200, 201, 202, 204, then sorted 2xx keys), or
-// fallback when none is present.
+// PreferredSuccessStatus returns a deterministic 2xx response status code
+// declared on op, preferring fallback when it is explicitly declared on op,
+// then favoring 200, 201, 202, 204, then sorted 2xx keys, or fallback when none
+// is present.
 func (o *OpenAPI) PreferredSuccessStatus(op *Operation, fallback string) string {
 	if op == nil || len(op.Responses) == 0 {
 		return fallback
+	}
+	if fallback != "" {
+		if _, ok := op.Responses[fallback]; ok {
+			return fallback
+		}
 	}
 	for _, preferred := range []string{"200", "201", "202", "204"} {
 		if _, ok := op.Responses[preferred]; ok {

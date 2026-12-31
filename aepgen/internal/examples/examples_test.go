@@ -745,9 +745,15 @@ components:
         labels:
           type: object
           additionalProperties: { type: string }
+        noop_nested:
+          type: object
+          properties:
+            note: { type: string }
       examples:
         - path: profiles/alice
           untouched_nil: null
+          noop_nested:
+            note: null
           address:
             city: "Seattle"
             zip: "98101"
@@ -757,6 +763,7 @@ components:
             tier: "gold"
         - path: profiles/alice
           untouched_nil: null
+          noop_nested: {}
           address:
             city: "Portland"
             zip: "98101"
@@ -775,8 +782,10 @@ components:
 	require.NotNil(t, prof.Update)
 
 	patchJSON := prof.Update.RequestBody.ToJSONValue().(map[string]any)
-	// No spurious null clear when untouched_nil was nil on both sides.
+	// No spurious null clear when untouched_nil was nil on both sides, and no
+	// fallthrough full-object emission when a nested object differs only on null-vs-absent.
 	assert.NotContains(t, patchJSON, "untouched_nil")
+	assert.NotContains(t, patchJSON, "noop_nested")
 	// Nested object diff only contains changed/cleared subfields (city, apt), not unchanged zip.
 	addrPatch := patchJSON["address"].(map[string]any)
 	assert.Equal(t, "Portland", addrPatch["city"])

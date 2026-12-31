@@ -304,16 +304,13 @@ func sanitizeHCLLabel(raw, fallback string) string {
 		return fallback
 	}
 	var b strings.Builder
-	for i, r := range raw {
+	for _, r := range raw {
 		isAlpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
 		isDigit := r >= '0' && r <= '9'
-		if isAlpha || r == '_' || (i > 0 && (isDigit || r == '-')) {
-			if r == '-' {
-				b.WriteByte('_')
-			} else {
-				b.WriteRune(r)
-			}
-		} else if i > 0 {
+		switch {
+		case isAlpha || isDigit || r == '_':
+			b.WriteRune(r)
+		case r == '-' || r == '.' || r == ' ':
 			b.WriteByte('_')
 		}
 	}
@@ -321,8 +318,9 @@ func sanitizeHCLLabel(raw, fallback string) string {
 	if out == "" {
 		return fallback
 	}
+	out = strings.ToLower(out)
 	if out[0] >= '0' && out[0] <= '9' {
 		return "r_" + out
 	}
-	return strings.ToLower(out)
+	return out
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/examples"
+	"github.com/aep-dev/aep-monorepo/aepgen/internal/gen"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/gen/terraform"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/loader"
 	"github.com/aep-dev/aep-monorepo/aepgen/internal/model"
@@ -426,4 +427,37 @@ components:
 	assert.Contains(t, snip.Source, `template_str = "hello $${user} %%{if ok}yes%%{endif}"`)
 	// 4. Nested array (`[][]string` -> tfKindJSON) rendered via jsonencode(...) with HCL2 escaping.
 	assert.Contains(t, snip.Source, `matrix       = jsonencode([["$${a}","b"],["%%{c}"]])`)
+
+	// 5. Generated Terraform provider parent regex accepts "" when a top-level pattern exists.
+	files, err := g.Generate(spec, gen.Options{
+		Provider: "edge",
+		Module:   "example.com/terraform-provider-edge",
+	})
+	require.NoError(t, err)
+	var resourceFile string
+	for _, f := range files {
+		if f.Path == "internal/provider/resource_config.go" {
+			resourceFile = string(f.Content)
+			break
+		}
+	}
+	require.NotEmpty(t, resourceFile)
+	assert.Contains(t, resourceFile, `^(?:|orgs/[^/]+)$`)
+
+	// 6. Digit-prefixed and mixed-case resource IDs preserve leading digits and lowercase cleanly.
+	for _, tc := range []struct {
+		id        string
+		wantLabel string
+	}{
+		{"123", "r_123"},
+		{"9", "r_9"},
+		{"1Abc", "r_1abc"},
+	} {
+		exCopy := *createEx
+		exCopy.ResourceID = tc.id
+		s, err := g.RenderSnippet(spec, &exCopy, examples.SnippetOptions{Provider: "edge"})
+		require.NoError(t, err)
+		require.NotNil(t, s)
+		assert.Contains(t, s.Source, `resource "edge_config" "`+tc.wantLabel+`"`)
+	}
 }

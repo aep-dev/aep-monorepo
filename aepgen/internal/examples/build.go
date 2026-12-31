@@ -612,8 +612,10 @@ func (b *builder) computeMergePatchDiff(
 			// RFC 7396 recursive diff for nested objects and maps.
 			if bm, ok1 := beforeVal.(map[string]any); ok1 {
 				if am, ok2 := afterVal.(map[string]any); ok2 {
-					if nested := b.diffNestedMapOrObject(resourceName, fieldPath, f.Type, bm, am); nested != nil {
-						out = append(out, FieldValue{Field: f, Value: nested})
+					if nested, handled := b.diffNestedMapOrObject(resourceName, fieldPath, f.Type, bm, am); handled {
+						if nested != nil {
+							out = append(out, FieldValue{Field: f, Value: nested})
+						}
 						continue
 					}
 				}
@@ -633,21 +635,21 @@ func (b *builder) diffNestedMapOrObject(
 	resourceName, fieldPath string,
 	t *model.TypeRef,
 	before, after map[string]any,
-) *Value {
+) (*Value, bool) {
 	if t == nil {
-		return nil
+		return nil, false
 	}
 	switch t.Kind {
 	case model.TypeObject:
 		nestedFields := b.objectFieldsForType(t)
 		if len(nestedFields) == 0 {
-			return nil
+			return nil, false
 		}
 		diff := b.computeMergePatchDiff(resourceName, fieldPath, nestedFields, before, after)
 		if len(diff) == 0 {
-			return nil
+			return nil, true
 		}
-		return &Value{Kind: ValueObject, Type: t, Fields: diff}
+		return &Value{Kind: ValueObject, Type: t, Fields: diff}, true
 	case model.TypeMap:
 		allKeys := make(map[string]struct{}, len(before)+len(after))
 		for k := range before {
@@ -684,8 +686,10 @@ func (b *builder) diffNestedMapOrObject(
 				}
 				if bm, ok1 := bv.(map[string]any); ok1 {
 					if am, ok2 := av.(map[string]any); ok2 {
-						if nested := b.diffNestedMapOrObject(resourceName, subPath, t.Elem, bm, am); nested != nil {
-							entries = append(entries, MapEntry{Key: k, Value: nested})
+						if nested, handled := b.diffNestedMapOrObject(resourceName, subPath, t.Elem, bm, am); handled {
+							if nested != nil {
+								entries = append(entries, MapEntry{Key: k, Value: nested})
+							}
 							continue
 						}
 					}
@@ -696,11 +700,11 @@ func (b *builder) diffNestedMapOrObject(
 			}
 		}
 		if len(entries) == 0 {
-			return nil
+			return nil, true
 		}
-		return &Value{Kind: ValueMap, Type: t, Entries: entries}
+		return &Value{Kind: ValueMap, Type: t, Entries: entries}, true
 	default:
-		return nil
+		return nil, false
 	}
 }
 

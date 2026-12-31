@@ -83,4 +83,21 @@ func TestOpenAPIExampleExtractionAndHelpers(t *testing.T) {
 	decodedReq, err := DecodeJSONValue(reqEx)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1999000001), decodedReq.(map[string]any)["price_cents"])
+
+	multiOp := &Operation{
+		RequestBody: &RequestBody{
+			Content: map[string]MediaType{
+				JSON_MERGE_PATCH: {},
+				APPLICATION_JSON: {},
+			},
+		},
+		Responses: map[string]Response{
+			"200": {Description: "OK"},
+			"201": {Description: "Created"},
+		},
+	}
+	assert.Equal(t, APPLICATION_JSON, doc.PreferredRequestContentType(multiOp, APPLICATION_JSON))
+	assert.Equal(t, JSON_MERGE_PATCH, doc.PreferredRequestContentType(multiOp, JSON_MERGE_PATCH))
+	assert.Equal(t, "201", doc.PreferredSuccessStatus(multiOp, "201"))
+	assert.Equal(t, "200", doc.PreferredSuccessStatus(multiOp, "200"))
 }
