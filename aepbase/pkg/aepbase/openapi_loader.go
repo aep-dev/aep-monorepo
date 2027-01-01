@@ -95,7 +95,7 @@ func (s *State) LoadOpenAPIBytes(data []byte, pathPrefix string) error {
 		if err := s.AddResource(defCopy); err != nil {
 			return fmt.Errorf("registering resource %q from OpenAPI: %w", def.Singular, err)
 		}
-		if err := meta.SaveDefinition(s.DB, &defCopy); err != nil {
+		if err := s.Store.Definitions().Save(&defCopy); err != nil {
 			return fmt.Errorf("saving resource definition %q: %w", def.Singular, err)
 		}
 	}

@@ -1,7 +1,6 @@
 package operation
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,17 +8,17 @@ import (
 )
 
 // RegisterRoutes registers the GET /operations and GET /operations/{id} endpoints.
-func RegisterRoutes(mux *http.ServeMux, d *sql.DB) {
-	mux.HandleFunc("GET /operations", makeListHandler(d))
-	mux.HandleFunc("GET /operations/{operation_id}", makeGetHandler(d))
+func RegisterRoutes(mux *http.ServeMux, s Store) {
+	mux.HandleFunc("GET /operations", makeListHandler(s))
+	mux.HandleFunc("GET /operations/{operation_id}", makeGetHandler(s))
 }
 
-func makeGetHandler(d *sql.DB) http.HandlerFunc {
+func makeGetHandler(s Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("operation_id")
 		path := "operations/" + id
 
-		op, err := Get(d, path)
+		op, err := s.Get(path)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -34,7 +33,7 @@ func makeGetHandler(d *sql.DB) http.HandlerFunc {
 	}
 }
 
-func makeListHandler(d *sql.DB) http.HandlerFunc {
+func makeListHandler(s Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		pageSize := 50
 		if ps := r.URL.Query().Get("max_page_size"); ps != "" {
@@ -47,7 +46,7 @@ func makeListHandler(d *sql.DB) http.HandlerFunc {
 		}
 		pageToken := r.URL.Query().Get("page_token")
 
-		results, nextPageToken, err := List(d, pageSize, pageToken)
+		results, nextPageToken, err := s.List(pageSize, pageToken)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return

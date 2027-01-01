@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "store",
+    srcs = ["store.go"],
+    importpath = "github.com/aep-dev/aep-monorepo/aepbase/pkg/store",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//aepbase/pkg/meta",
+        "//aepbase/pkg/oauth",
+        "//aepbase/pkg/operation",
+        "//aepbase/pkg/resource",
+        "//aepbase/pkg/user",
+    ],
+)

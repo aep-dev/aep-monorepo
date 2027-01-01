@@ -1,8 +1,8 @@
 package user
 
 import (
-	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -21,19 +21,19 @@ func HashPassword(password string) (string, error) {
 }
 
 // RegisterRoutes registers user CRUD and auth endpoints on the mux.
-func RegisterRoutes(mux *http.ServeMux, d *sql.DB) {
-	mux.HandleFunc("POST /users", makeCreateHandler(d))
-	mux.HandleFunc("GET /users", makeListHandler(d))
-	mux.HandleFunc("GET /users/{user_id}", makeGetOrCustomHandler(d))
-	mux.HandleFunc("PATCH /users/{user_id}", makeUpdateHandler(d))
-	mux.HandleFunc("DELETE /users/{user_id}", makeDeleteHandler(d))
+func RegisterRoutes(mux *http.ServeMux, s Store) {
+	mux.HandleFunc("POST /users", makeCreateHandler(s))
+	mux.HandleFunc("GET /users", makeListHandler(s))
+	mux.HandleFunc("GET /users/{user_id}", makeGetOrCustomHandler(s))
+	mux.HandleFunc("PATCH /users/{user_id}", makeUpdateHandler(s))
+	mux.HandleFunc("DELETE /users/{user_id}", makeDeleteHandler(s))
 	// Custom methods use POST with colon syntax routed through the user_id param.
-	mux.HandleFunc("POST /users/{user_id}", makePostCustomHandler(d))
+	mux.HandleFunc("POST /users/{user_id}", makePostCustomHandler(s))
 }
 
 // --- Login / Logout (custom methods) ---
 
-func makePostCustomHandler(d *sql.DB) http.HandlerFunc {
+func makePostCustomHandler(s Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw := r.PathValue("user_id")
 		// Custom methods use :methodName in the path value.
@@ -41,9 +41,9 @@ func makePostCustomHandler(d *sql.DB) http.HandlerFunc {
 			method := raw[idx+1:]
 			switch method {
 			case "login":
-				handleLogin(d, w, r)
+				handleLogin(s, w, r)
 			case "logout":
-				handleLogout(d, w, r)
+				handleLogout(s, w, r)
 			default:
 				writeError(w, http.StatusNotFound, fmt.Sprintf("unknown method %q", method))
 			}
@@ -53,18 +53,18 @@ func makePostCustomHandler(d *sql.DB) http.HandlerFunc {
 	}
 }
 
-func makeGetOrCustomHandler(d *sql.DB) http.HandlerFunc {
+func makeGetOrCustomHandler(s Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw := r.PathValue("user_id")
 		if idx := findColon(raw); idx >= 0 {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("unknown GET method %q", raw[idx+1:]))
 			return
 		}
-		handleGet(d, w, r, raw)
+		handleGet(s, w, r, raw)
 	}
 }
 
-func handleLogin(d *sql.DB, w http.ResponseWriter, r *http.Request) {
+func handleLogin(s Store, w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
@@ -78,7 +78,7 @@ func handleLogin(d *sql.DB, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u, hash, err := GetUserByEmail(d, body.Email)
+	u, hash, err := s.GetUserByEmail(body.Email)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to look up user")
 		return
@@ -98,7 +98,7 @@ func handleLogin(d *sql.DB, w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to generate token")
 		return
 	}
-	if err := InsertToken(d, token, u.ID); err != nil {
+	if err := s.InsertToken(token, u.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to store token")
 		return
 	}
@@ -110,13 +110,13 @@ func handleLogin(d *sql.DB, w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleLogout(d *sql.DB, w http.ResponseWriter, r *http.Request) {
+func handleLogout(s Store, w http.ResponseWriter, r *http.Request) {
 	token := extractBearerToken(r)
 	if token == "" {
 		writeError(w, http.StatusUnauthorized, "missing Authorization header")
 		return
 	}
-	if err := DeleteToken(d, token); err != nil {
+	if err := s.DeleteToken(token); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke token")
 		return
 	}
@@ -126,7 +126,7 @@ func handleLogout(d *sql.DB, w http.ResponseWriter, r *http.Request) {
 
 // --- CRUD handlers ---
 
-func makeCreateHandler(d *sql.DB) http.HandlerFunc {
+func makeCreateHandler(s Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		caller := FromContext(r.Context())
 		if caller == nil || caller.Type != TypeSuperuser {
@@ -181,8 +181,8 @@ func makeCreateHandler(d *sql.DB) http.HandlerFunc {
 			UpdateTime:  now,
 		}
 
-		if err := InsertUser(d, u, string(hash)); err != nil {
-			if isUniqueConstraintError(err) {
+		if err := s.InsertUser(u, string(hash)); err != nil {
+			if errors.Is(err, ErrEmailExists) {
 				writeError(w, http.StatusConflict, "a user with that email or id already exists")
 				return
 			}
@@ -195,7 +195,7 @@ func makeCreateHandler(d *sql.DB) http.HandlerFunc {
 	}
 }
 
-func handleGet(d *sql.DB, w http.ResponseWriter, r *http.Request, id string) {
+func handleGet(s Store, w http.ResponseWriter, r *http.Request, id string) {
 	caller := FromContext(r.Context())
 	if caller == nil {
 		writeError(w, http.StatusUnauthorized, "authentication required")
@@ -213,7 +213,7 @@ func handleGet(d *sql.DB, w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	u, _, err := GetUserByID(d, id)
+	u, _, err := s.GetUserByID(id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to get user")
 		return
@@ -227,7 +227,7 @@ func handleGet(d *sql.DB, w http.ResponseWriter, r *http.Request, id string) {
 	json.NewEncoder(w).Encode(u)
 }
 
-func makeListHandler(d *sql.DB) http.HandlerFunc {
+func makeListHandler(s Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		caller := FromContext(r.Context())
 		if caller == nil || caller.Type != TypeSuperuser {
@@ -246,7 +246,7 @@ func makeListHandler(d *sql.DB) http.HandlerFunc {
 		}
 		pageToken := r.URL.Query().Get("page_token")
 
-		users, nextToken, err := ListUsers(d, pageSize, pageToken)
+		users, nextToken, err := s.ListUsers(pageSize, pageToken)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to list users: %v", err))
 			return
@@ -262,7 +262,7 @@ func makeListHandler(d *sql.DB) http.HandlerFunc {
 	}
 }
 
-func makeUpdateHandler(d *sql.DB) http.HandlerFunc {
+func makeUpdateHandler(s Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		caller := FromContext(r.Context())
 		if caller == nil {
@@ -318,8 +318,8 @@ func makeUpdateHandler(d *sql.DB) http.HandlerFunc {
 		}
 
 		now := time.Now().UTC().Format(time.RFC3339)
-		if err := UpdateUser(d, id, fields, now); err != nil {
-			if isUniqueConstraintError(err) {
+		if err := s.UpdateUser(id, fields, now); err != nil {
+			if errors.Is(err, ErrEmailExists) {
 				writeError(w, http.StatusConflict, "a user with that email already exists")
 				return
 			}
@@ -327,7 +327,7 @@ func makeUpdateHandler(d *sql.DB) http.HandlerFunc {
 			return
 		}
 
-		u, _, err := GetUserByID(d, id)
+		u, _, err := s.GetUserByID(id)
 		if err != nil || u == nil {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("user %q not found", id))
 			return
@@ -338,7 +338,7 @@ func makeUpdateHandler(d *sql.DB) http.HandlerFunc {
 	}
 }
 
-func makeDeleteHandler(d *sql.DB) http.HandlerFunc {
+func makeDeleteHandler(s Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		caller := FromContext(r.Context())
 		if caller == nil || caller.Type != TypeSuperuser {
@@ -349,12 +349,12 @@ func makeDeleteHandler(d *sql.DB) http.HandlerFunc {
 		id := r.PathValue("user_id")
 
 		// Delete all tokens for this user first.
-		if err := DeleteTokensByUser(d, id); err != nil {
+		if err := s.DeleteTokensByUser(id); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to revoke user tokens")
 			return
 		}
 
-		deleted, err := DeleteUser(d, id)
+		deleted, err := s.DeleteUser(id)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to delete user: %v", err))
 			return
@@ -389,21 +389,4 @@ func findColon(s string) int {
 		}
 	}
 	return -1
-}
-
-func isUniqueConstraintError(err error) bool {
-	return err != nil && (contains(err.Error(), "UNIQUE constraint failed") || contains(err.Error(), "unique constraint"))
-}
-
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && searchString(s, substr)
-}
-
-func searchString(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
 }

@@ -27,7 +27,6 @@ import (
     "github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
     "github.com/aep-dev/aep-monorepo/aepbase/pkg/aepbase"
     "github.com/aep-dev/aep-monorepo/aepbase/pkg/db"
-    "github.com/aep-dev/aep-monorepo/aepbase/pkg/meta"
 )
 
 func main() {
@@ -46,7 +45,7 @@ func main() {
     state := aepbase.NewState(d, serverURL)
 
     // Restore resources from previous runs.
-    defs, _ := meta.LoadAll(d)
+    defs, _ := state.Store.Definitions().LoadAll()
     for _, def := range defs {
         state.AddResource(def)
     }

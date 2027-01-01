@@ -781,9 +781,9 @@ func TestRestartRecovery(t *testing.T) {
 	defer d2.Close()
 
 	state2 := aepbase.NewState(d2, "http://localhost:8080")
-	defs, err := meta.LoadAll(d2)
+	defs, err := state2.Store.Definitions().LoadAll()
 	if err != nil {
-		t.Fatalf("meta.LoadAll: %v", err)
+		t.Fatalf("Definitions.LoadAll: %v", err)
 	}
 	if len(defs) != 1 {
 		t.Fatalf("expected 1 definition, got %d", len(defs))
@@ -1328,7 +1328,7 @@ func TestOpenAPIIncludesRequiredFieldsAfterRestart(t *testing.T) {
 	}
 	defer d2.Close()
 	s2 := aepbase.NewState(d2, "http://localhost:8080")
-	defs, err := meta.LoadAll(d2)
+	defs, err := s2.Store.Definitions().LoadAll()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2707,7 +2707,7 @@ const testAdminPassword = "admin-test-pass"
 // must have been called on state first.
 func provisionAdmin(t *testing.T, state *aepbase.State) {
 	t.Helper()
-	if _, err := user.CreateSuperuser(state.DB, "admin@example.com", "Admin", testAdminPassword); err != nil {
+	if _, err := user.CreateSuperuser(state.Store.Users(), "admin@example.com", "Admin", testAdminPassword); err != nil {
 		t.Fatalf("CreateSuperuser: %v", err)
 	}
 }

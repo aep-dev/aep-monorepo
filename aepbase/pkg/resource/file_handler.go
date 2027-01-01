@@ -1,7 +1,6 @@
 package resource
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -35,7 +34,7 @@ func (c FileFieldConfig) HasFileFields() bool {
 // MakeDownloadHandler returns an HTTP handler for the :download custom method.
 // Clients POST a JSON body {"field": "<name>"} naming a file field on the
 // resource identified by the URL; the handler streams the file bytes back.
-func MakeDownloadHandler(d *sql.DB, r *api.Resource, fileFields map[string]bool, filesDir string) http.HandlerFunc {
+func MakeDownloadHandler(store Store, r *api.Resource, fileFields map[string]bool, filesDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
@@ -65,7 +64,7 @@ func MakeDownloadHandler(d *sql.DB, r *api.Resource, fileFields map[string]bool,
 		path := buildResourcePath(r, parentIDs, id)
 
 		// Verify the resource exists.
-		stored, err := Get(d, r.Plural, path, r.Schema)
+		stored, err := store.Get(r.Plural, path, r.Schema)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return

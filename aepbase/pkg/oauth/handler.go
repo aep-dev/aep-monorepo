@@ -2,7 +2,6 @@ package oauth
 
 import (
 	"crypto/subtle"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,10 +26,10 @@ const stateCookieName = "aepbase_oauth_state"
 // existing user matches the provider's identity or email.
 var ErrRegistrationDisabled = errors.New("registration disabled for this provider")
 
-func RegisterRoutes(mux *http.ServeMux, d *sql.DB, providers map[string]Provider) {
+func RegisterRoutes(mux *http.ServeMux, oauthStore Store, userStore user.Store, providers map[string]Provider) {
 	mux.HandleFunc("GET /oauth/providers", makeProvidersHandler(providers))
 	mux.HandleFunc("GET /oauth/{provider}/start", makeStartHandler(providers))
-	mux.HandleFunc("GET /oauth/{provider}/callback", makeCallbackHandler(d, providers))
+	mux.HandleFunc("GET /oauth/{provider}/callback", makeCallbackHandler(oauthStore, userStore, providers))
 }
 
 // makeProvidersHandler lists the configured providers (name + display name)
@@ -96,7 +95,7 @@ func makeStartHandler(providers map[string]Provider) http.HandlerFunc {
 	}
 }
 
-func makeCallbackHandler(d *sql.DB, providers map[string]Provider) http.HandlerFunc {
+func makeCallbackHandler(oauthStore Store, userStore user.Store, providers map[string]Provider) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("provider")
 		provider, ok := providers[name]
@@ -150,7 +149,7 @@ func makeCallbackHandler(d *sql.DB, providers map[string]Provider) http.HandlerF
 			return
 		}
 
-		u, err := findOrCreateUser(d, provider, info)
+		u, err := findOrCreateUser(oauthStore, userStore, provider, info)
 		if errors.Is(err, ErrRegistrationDisabled) {
 			writeError(w, http.StatusForbidden, "registration is not enabled for this provider; the email is not linked to an existing account")
 			return
@@ -165,7 +164,7 @@ func makeCallbackHandler(d *sql.DB, providers map[string]Provider) http.HandlerF
 			writeError(w, http.StatusInternalServerError, "failed to generate token")
 			return
 		}
-		if err := user.InsertToken(d, token, u.ID); err != nil {
+		if err := userStore.InsertToken(token, u.ID); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to store token")
 			return
 		}
@@ -250,13 +249,13 @@ func fetchUserInfo(p Provider, accessToken string) (*userInfo, error) {
 	return &info, nil
 }
 
-func findOrCreateUser(d *sql.DB, p Provider, info *userInfo) (*user.User, error) {
-	ident, err := GetIdentity(d, p.Name, info.Sub)
+func findOrCreateUser(oauthStore Store, userStore user.Store, p Provider, info *userInfo) (*user.User, error) {
+	ident, err := oauthStore.GetIdentity(p.Name, info.Sub)
 	if err != nil {
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 	if ident != nil {
-		u, _, err := user.GetUserByID(d, ident.UserID)
+		u, _, err := userStore.GetUserByID(ident.UserID)
 		if err != nil {
 			return nil, err
 		}
@@ -268,12 +267,12 @@ func findOrCreateUser(d *sql.DB, p Provider, info *userInfo) (*user.User, error)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 
-	existing, _, err := user.GetUserByEmail(d, info.Email)
+	existing, _, err := userStore.GetUserByEmail(info.Email)
 	if err != nil {
 		return nil, fmt.Errorf("get user by email: %w", err)
 	}
 	if existing != nil {
-		if err := InsertIdentity(d, &Identity{
+		if err := oauthStore.InsertIdentity(&Identity{
 			Provider:       p.Name,
 			ProviderUserID: info.Sub,
 			UserID:         existing.ID,
@@ -299,10 +298,10 @@ func findOrCreateUser(d *sql.DB, p Provider, info *userInfo) (*user.User, error)
 		CreateTime:  now,
 		UpdateTime:  now,
 	}
-	if err := user.InsertUser(d, u, noPasswordSentinel); err != nil {
+	if err := userStore.InsertUser(u, noPasswordSentinel); err != nil {
 		return nil, fmt.Errorf("insert user: %w", err)
 	}
-	if err := InsertIdentity(d, &Identity{
+	if err := oauthStore.InsertIdentity(&Identity{
 		Provider:       p.Name,
 		ProviderUserID: info.Sub,
 		UserID:         u.ID,
