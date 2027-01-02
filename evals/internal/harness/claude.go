@@ -47,7 +47,7 @@ func (h *ClaudeHarness) Run(ctx context.Context, req RunRequest) (RunResult, err
 		}
 		// Prevent fallback to Bash/curl in MCP modality.
 		args = append(args, "--disallowedTools", "Bash")
-	} else if req.Modality == scenario.ModalityREST || req.Modality == scenario.ModalityCLI {
+	} else if req.Modality == scenario.ModalityNativeREST || req.Modality == scenario.ModalityREST || req.Modality == scenario.ModalityCLI {
 		args = append(args, "--allowedTools", "Bash")
 	}
 

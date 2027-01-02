@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "githubsim",
+    srcs = ["sim.go"],
+    importpath = "github.com/aep-dev/aep-monorepo/evals/internal/githubsim",
+    visibility = ["//evals:__subpackages__"],
+)
+
+go_test(
+    name = "githubsim_test",
+    srcs = ["sim_test.go"],
+    embed = [":githubsim"],
+)

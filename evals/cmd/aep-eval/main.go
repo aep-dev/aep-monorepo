@@ -21,7 +21,7 @@ func main() {
 		harnessName   = flag.String("harness", "agy", "Agent harness CLI to invoke (agy, claude, codex, pi)")
 		modelName     = flag.String("model", "", "Optional model identifier passed to the harness")
 		scenarioName  = flag.String("scenario", "book-crud", "Eval scenario name (use --list-scenarios to see all)")
-		modalitiesRaw = flag.String("modalities", "rest,aepcli,aep-mcp", "Comma-separated modalities to evaluate")
+		modalitiesRaw = flag.String("modalities", "", "Comma-separated modalities to evaluate (defaults to scenario's default modalities)")
 		trials        = flag.Int("trials", 1, "Number of trials to run per modality")
 		timeout       = flag.Duration("timeout", 3*time.Minute, "Timeout per trial")
 		aepcliBin     = flag.String("aepcli", "", "Path to compiled aepcli binary (defaults to bazel-bin or PATH)")
@@ -59,10 +59,18 @@ func main() {
 		os.Exit(2)
 	}
 
-	modalities, err := parseModalities(*modalitiesRaw)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
-		os.Exit(2)
+	var modalities []scenario.Modality
+	if strings.TrimSpace(*modalitiesRaw) != "" {
+		var err error
+		modalities, err = parseModalities(*modalitiesRaw)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			os.Exit(2)
+		}
+	} else if len(sc.DefaultModalities) > 0 {
+		modalities = sc.DefaultModalities
+	} else {
+		modalities = scenario.AllModalities()
 	}
 
 	repoRoot := findRepoRoot()
@@ -125,12 +133,12 @@ func parseModalities(raw string) ([]scenario.Modality, error) {
 	for _, part := range strings.Split(raw, ",") {
 		p := scenario.Modality(strings.TrimSpace(part))
 		switch p {
-		case scenario.ModalityREST, scenario.ModalityCLI, scenario.ModalityMCP:
+		case scenario.ModalityNativeREST, scenario.ModalityREST, scenario.ModalityCLI, scenario.ModalityMCP:
 			out = append(out, p)
 		case "":
 			continue
 		default:
-			return nil, fmt.Errorf("unknown modality %q (supported: rest, aepcli, aep-mcp)", p)
+			return nil, fmt.Errorf("unknown modality %q (supported: native-rest, rest, aepcli, aep-mcp)", p)
 		}
 	}
 	if len(out) == 0 {
