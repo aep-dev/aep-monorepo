@@ -12,9 +12,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/api"
+	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/aepbase"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/db"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/meta"
+	"github.com/aep-dev/aep-monorepo/evals/internal/aepmanifest"
 )
 
 // TraceEntry records a single HTTP request/response observed by the eval server.
@@ -211,7 +214,11 @@ func (es *EvalServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sr := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-	es.rawHandler.ServeHTTP(sr, r)
+	if r.Method == http.MethodGet && r.URL.Path == "/aep.yaml" {
+		es.serveCompactManifest(sr)
+	} else {
+		es.rawHandler.ServeHTTP(sr, r)
+	}
 
 	es.mu.Lock()
 	record := es.recordCalls
@@ -228,4 +235,29 @@ func (es *EvalServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	es.mu.Unlock()
+}
+
+func (es *EvalServer) serveCompactManifest(w http.ResponseWriter) {
+	status, body, err := es.DirectGet("/openapi.json")
+	if err != nil || status/100 != 2 {
+		http.Error(w, fmt.Sprintf("failed to load /openapi.json: status=%d err=%v", status, err), http.StatusInternalServerError)
+		return
+	}
+	var doc openapi.OpenAPI
+	if err := json.Unmarshal(body, &doc); err != nil {
+		http.Error(w, fmt.Sprintf("failed to parse /openapi.json: %v", err), http.StatusInternalServerError)
+		return
+	}
+	a, err := api.GetAPI(&doc, "", "")
+	if err != nil {
+		http.Error(w, fmt.Sprintf("failed to convert /openapi.json to AEP model: %v", err), http.StatusInternalServerError)
+		return
+	}
+	if a.ServerURL == "" {
+		a.ServerURL = es.URL
+	}
+	yamlStr := aepmanifest.RenderCompactYAMLWithOpenAPI(a, &doc)
+	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(yamlStr))
 }

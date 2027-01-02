@@ -1,10 +1,11 @@
 # AEP Modality Eval Suite (`evals/`)
 
-Benchmark suite measuring **token usage**, **accuracy**, and **efficiency** of AI coding agents interacting with an AEP-compliant API server across three modalities:
+Benchmark suite measuring **token usage**, **accuracy**, and **efficiency** of AI coding agents interacting with an AEP-compliant API server across four modalities:
 
 1. **`rest`** — Calling the HTTP REST API directly (e.g., via `curl`) using the server's `/openapi.json`.
-2. **`aepcli`** — Using the dynamically generated [aepcli](../aepcli) CLI pointed at `/openapi.json`.
-3. **`aep-mcp`** — Using the [aep-mcp-server](../aep-mcp-server) MCP stdio server pointed at `/openapi.json`.
+2. **`aep-compact`** — Calling the HTTP REST API directly using a compact AEP resource manifest (`/aep.yaml`, auto-generated from the AEP resource model — ~25–35× smaller than OpenAPI 3.1).
+3. **`aepcli`** — Using the dynamically generated [aepcli](../aepcli) CLI pointed at `/openapi.json`.
+4. **`aep-mcp`** — Using the [aep-mcp-server](../aep-mcp-server) MCP stdio server pointed at `/openapi.json`.
 
 > **Latest Results**: See [REPORT.md](REPORT.md) for the latest benchmark comparison tables, run metadata (date, model, harness, version), and token usage breakdown.
 

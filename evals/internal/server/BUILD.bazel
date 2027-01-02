@@ -6,9 +6,12 @@ go_library(
     importpath = "github.com/aep-dev/aep-monorepo/evals/internal/server",
     visibility = ["//evals:__subpackages__"],
     deps = [
+        "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/openapi",
         "//aepbase/pkg/aepbase",
         "//aepbase/pkg/db",
         "//aepbase/pkg/meta",
+        "//evals/internal/aepmanifest",
     ],
 )
 

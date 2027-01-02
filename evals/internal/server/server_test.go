@@ -2,7 +2,9 @@ package server
 
 import (
 	"bytes"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
@@ -56,5 +58,30 @@ func TestEvalServerRecordsAgentTrafficAndExcludesSetupAndDirectGet(t *testing.T)
 	}
 	if trace[0].Method != http.MethodPost || trace[0].Path != "/books" {
 		t.Fatalf("unexpected trace entry: %+v", trace[0])
+	}
+
+	// Verify /aep.yaml compact manifest is dynamically derived from /openapi.json.
+	oaResp, err := http.Get(srv.OpenAPIURL)
+	if err != nil {
+		t.Fatalf("GET /openapi.json: %v", err)
+	}
+	oaBytes, _ := io.ReadAll(oaResp.Body)
+	oaResp.Body.Close()
+
+	ymResp, err := http.Get(srv.URL + "/aep.yaml")
+	if err != nil {
+		t.Fatalf("GET /aep.yaml: %v", err)
+	}
+	ymBytes, _ := io.ReadAll(ymResp.Body)
+	ymResp.Body.Close()
+	if ymResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /aep.yaml status = %d: %s", ymResp.StatusCode, string(ymBytes))
+	}
+	if !strings.Contains(string(ymBytes), "pattern: books/{book_id}") {
+		t.Fatalf("compact manifest missing book pattern:\n%s", string(ymBytes))
+	}
+	t.Logf("aepbase flat /openapi.json = %d B, /aep.yaml = %d B (%.1fx smaller)", len(oaBytes), len(ymBytes), float64(len(oaBytes))/float64(len(ymBytes)))
+	if len(ymBytes)*10 >= len(oaBytes) {
+		t.Fatalf("expected /aep.yaml (%d B) to be >=10x smaller than /openapi.json (%d B)", len(ymBytes), len(oaBytes))
 	}
 }

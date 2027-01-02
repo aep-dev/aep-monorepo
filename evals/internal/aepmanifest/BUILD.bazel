@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "aepmanifest",
+    srcs = ["manifest.go"],
+    importpath = "github.com/aep-dev/aep-monorepo/evals/internal/aepmanifest",
+    visibility = ["//evals:__subpackages__"],
+    deps = [
+        "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/constants",
+        "//aep-lib-go/pkg/openapi",
+    ],
+)
+
+go_test(
+    name = "aepmanifest_test",
+    srcs = ["manifest_test.go"],
+    embed = [":aepmanifest"],
+    deps = [
+        "//aep-lib-go/pkg/api",
+        "//aep-lib-go/pkg/openapi",
+    ],
+)

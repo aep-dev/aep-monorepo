@@ -148,8 +148,21 @@ func parseStreamJSON(harnessName, requestedModel string, data []byte) RunResult 
 				if su, ok := evt["step_update"].(map[string]any); ok {
 					state, _ := su["state"].(string)
 					stepType, _ := su["step_type"].(string)
+					stepIdx := extractInt(su, "step_index")
 					if state == "DONE" && stepType != "" && stepType != "user_input" && stepType != "agent_response" {
 						res.ToolCalls++
+						toolName, _ := su["tool_name"].(string)
+						if toolName == "" {
+							toolName = stepType
+						}
+						summary, outBytes := extractAgyToolMeta(su)
+						res.Steps = append(res.Steps, StepTrace{
+							Index:       stepIdx,
+							Type:        "tool",
+							ToolName:    toolName,
+							Summary:     summary,
+							OutputBytes: outBytes,
+						})
 					}
 					if state == "DONE" {
 						if u, ok := su["usage"].(map[string]any); ok {
@@ -158,6 +171,11 @@ func parseStreamJSON(harnessName, requestedModel string, data []byte) RunResult 
 							cumulativeUsage.OutputTokens += parsed.OutputTokens
 							cumulativeUsage.CacheReadTokens += parsed.CacheReadTokens
 							cumulativeUsage.CacheWriteTokens += parsed.CacheWriteTokens
+							res.Steps = append(res.Steps, StepTrace{
+								Index: stepIdx,
+								Type:  "llm",
+								Usage: parsed,
+							})
 						}
 					}
 				}
@@ -235,5 +253,32 @@ func parseStreamJSON(harnessName, requestedModel string, data []byte) RunResult 
 	} else {
 		res.FinalOutput = strings.TrimSpace(string(data))
 	}
+	if len(res.Steps) > 0 {
+		res.Phases = ClassifyPhases(res.Steps)
+	}
 	return res
+}
+
+func extractAgyToolMeta(su map[string]any) (summary string, outputBytes int) {
+	ti, ok := su["tool_info"].(map[string]any)
+	if !ok {
+		return "", 0
+	}
+	if out, ok := ti["output"].(string); ok {
+		outputBytes = len(out)
+	}
+	if params, ok := ti["parameters"].(map[string]any); ok {
+		for _, k := range []string{"CommandLine", "command", "ToolName", "tool_name", "AbsolutePath", "Path", "path"} {
+			if v, ok := params[k].(string); ok && v != "" {
+				if len(v) > 200 {
+					v = v[:200] + "..."
+				}
+				return v, outputBytes
+			}
+		}
+	}
+	if name, ok := ti["name"].(string); ok {
+		return name, outputBytes
+	}
+	return "", outputBytes
 }
