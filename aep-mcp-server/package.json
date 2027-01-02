@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@aep_dev/aep-lib-ts": "file:../aep-lib-ts",
-    "@modelcontextprotocol/sdk": "^1.9.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "axios": "^1.11.0",
     "tsx": "^4.19.3",
     "winston": "^3.17.0"
