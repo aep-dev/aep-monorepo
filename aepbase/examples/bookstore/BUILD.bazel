@@ -8,7 +8,7 @@ go_library(
     deps = [
         "//aep-lib-go/pkg/openapi",
         "//aepbase/pkg/aepbase",
-        "//aepbase/pkg/resource",
+        "//aepbase/pkg/store/sqlite",
     ],
 )
 

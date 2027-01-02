@@ -15,11 +15,12 @@ import (
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/api"
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 
-	"github.com/aep-dev/aep-monorepo/aepbase/pkg/db"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/meta"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/oauth"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/operation"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/resource"
+	"github.com/aep-dev/aep-monorepo/aepbase/pkg/store"
+	"github.com/aep-dev/aep-monorepo/aepbase/pkg/store/sqlite"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/user"
 )
 
@@ -57,6 +58,7 @@ type State struct {
 	mu                   sync.RWMutex
 	API                  *api.API
 	mux                  *http.ServeMux
+	Store                store.Store
 	DB                   *sql.DB
 	ServerURL            string
 	CORSAllowedOrigins   []string
@@ -105,9 +107,20 @@ const metaResourceSingular = "aep-resource-definition"
 // operationResourceSingular is the singular name for the built-in operation resource.
 const operationResourceSingular = "operation"
 
+// NewState creates a State backed by the provided SQLite *sql.DB.
 func NewState(d *sql.DB, serverURL string) *State {
+	return NewStateWithStore(sqlite.Wrap(d), serverURL)
+}
+
+// NewStateWithStore creates a State backed by any store.Store implementation.
+func NewStateWithStore(st store.Store, serverURL string) *State {
+	var sqlDB *sql.DB
+	if provider, ok := st.(interface{ DB() *sql.DB }); ok {
+		sqlDB = provider.DB()
+	}
 	s := &State{
-		DB:        d,
+		Store:     st,
+		DB:        sqlDB,
 		ServerURL: serverURL,
 		API: &api.API{
 			ServerURL: serverURL,
@@ -202,11 +215,8 @@ func (s *State) EnableUsers() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := user.CreateUsersTable(s.DB); err != nil {
-		return fmt.Errorf("creating users table: %w", err)
-	}
-	if err := user.CreateTokensTable(s.DB); err != nil {
-		return fmt.Errorf("creating tokens table: %w", err)
+	if err := s.Store.Users().EnsureTables(); err != nil {
+		return fmt.Errorf("initializing user store: %w", err)
 	}
 
 	// Register the user resource in the API for OpenAPI generation and
@@ -239,7 +249,7 @@ func (s *State) EnableUsers() error {
 	s.API.Resources[user.UserResourceSingular] = userResource
 
 	s.usersEnabled = true
-	s.middlewares = append(s.middlewares, user.Middleware(s.DB))
+	s.middlewares = append(s.middlewares, user.Middleware(s.Store.Users()))
 	s.rebuildMux()
 	return nil
 }
@@ -274,8 +284,8 @@ func (s *State) EnableOAuth(providers ...oauth.Provider) error {
 			return fmt.Errorf("oauth provider %q: RedirectURL and SuccessRedirectURL are required", p.Name)
 		}
 	}
-	if err := oauth.CreateOAuthIdentitiesTable(s.DB); err != nil {
-		return fmt.Errorf("creating oauth_identities table: %w", err)
+	if err := s.Store.OAuth().EnsureTables(); err != nil {
+		return fmt.Errorf("initializing oauth store: %w", err)
 	}
 	if s.oauthProviders == nil {
 		s.oauthProviders = make(map[string]oauth.Provider)
@@ -387,14 +397,9 @@ func (s *State) AddResource(def meta.ResourceDefinition) error {
 		}
 	}
 
-	// Create the SQLite table using the user-defined schema (before standard fields were added).
-	parentRefs := make([]db.ParentRef, len(def.Parents))
-	for i, ps := range def.Parents {
-		parentRefs[i] = db.ParentRef{Singular: ps}
-	}
-	columns := userColumnsFromSchema(&def.Schema)
-	if err := db.CreateResourceTable(s.DB, def.Plural, parentRefs, columns); err != nil {
-		return fmt.Errorf("creating table: %w", err)
+	// Prepare collection storage using the user-defined schema (before standard fields were added).
+	if err := s.Store.Resources().EnsureCollection(def.Plural, def.Parents, &def.Schema); err != nil {
+		return fmt.Errorf("creating collection: %w", err)
 	}
 
 	s.API.Resources[def.Singular] = r
@@ -442,7 +447,7 @@ func (s *State) AddResource(def meta.ResourceDefinition) error {
 			Method:         "POST",
 			RequestSchema:  downloadRequestSchema(),
 			ResponseSchema: downloadResponseSchema(),
-			Handler:        resource.MakeDownloadHandler(s.DB, r, s.resourceFileFields[def.Singular], s.filesDir),
+			Handler:        resource.MakeDownloadHandler(s.Store.Resources(), r, s.resourceFileFields[def.Singular], s.filesDir),
 		}
 		if err := s.addCustomMethodLocked(def.Singular, "download", cfg); err != nil {
 			return fmt.Errorf("registering download method: %w", err)
@@ -508,8 +513,8 @@ func (s *State) RemoveResource(singular string) error {
 		}
 	}
 
-	if err := db.DropResourceTable(s.DB, r.Plural); err != nil {
-		return fmt.Errorf("dropping table: %w", err)
+	if err := s.Store.Resources().DropCollection(r.Plural); err != nil {
+		return fmt.Errorf("dropping collection: %w", err)
 	}
 
 	delete(s.API.Resources, singular)
@@ -583,7 +588,7 @@ func (s *State) UpdateResourceSchema(def meta.ResourceDefinition, oldDef meta.Re
 				Method:         "POST",
 				RequestSchema:  downloadRequestSchema(),
 				ResponseSchema: downloadResponseSchema(),
-				Handler:        resource.MakeDownloadHandler(s.DB, r, s.resourceFileFields[def.Singular], s.filesDir),
+				Handler:        resource.MakeDownloadHandler(s.Store.Resources(), r, s.resourceFileFields[def.Singular], s.filesDir),
 			}
 			if err := s.addCustomMethodLocked(def.Singular, "download", cfg); err != nil {
 				return fmt.Errorf("registering download method: %w", err)
@@ -596,43 +601,15 @@ func (s *State) UpdateResourceSchema(def meta.ResourceDefinition, oldDef meta.Re
 	oldProps := oldDef.Schema.Properties
 	newProps := def.Schema.Properties
 
-	// Detect additions, removals, and renames/type changes.
-	var added []db.ColumnDef
-	var removed []string
-
+	// Reject incompatible property type changes before updating storage.
 	for name, prop := range newProps {
-		if oldProp, exists := oldProps[name]; !exists {
-			added = append(added, db.ColumnDef{
-				Name:    name,
-				SQLType: db.SchemaTypeToSQLite(prop.Type, prop.Format),
-			})
-		} else if prop.Type != oldProp.Type {
+		if oldProp, exists := oldProps[name]; exists && prop.Type != oldProp.Type {
 			return fmt.Errorf("cannot change type of property %q from %q to %q", name, oldProp.Type, prop.Type)
 		}
 	}
-	for name := range oldProps {
-		if _, exists := newProps[name]; !exists {
-			removed = append(removed, name)
-		}
-	}
 
-	// Apply additions.
-	for _, col := range added {
-		if err := db.AddColumn(s.DB, def.Plural, col); err != nil {
-			return fmt.Errorf("adding column %q: %w", col.Name, err)
-		}
-	}
-
-	// Apply removals via table recreate.
-	if len(removed) > 0 {
-		parentRefs := make([]db.ParentRef, len(def.Parents))
-		for i, ps := range def.Parents {
-			parentRefs[i] = db.ParentRef{Singular: ps}
-		}
-		keepCols := userColumnsFromSchema(&def.Schema)
-		if err := db.RemoveColumns(s.DB, def.Plural, parentRefs, keepCols); err != nil {
-			return fmt.Errorf("removing columns: %w", err)
-		}
+	if err := s.Store.Resources().UpdateCollectionSchema(def.Plural, def.Parents, &oldDef.Schema, &def.Schema); err != nil {
+		return err
 	}
 
 	// Update the in-memory schema (copy to avoid mutating the original).
@@ -658,15 +635,15 @@ func (s *State) rebuildMux() {
 	meta.RegisterRoutes(mux, s)
 	// Only expose the operations resource when an async custom method exists.
 	if _, ok := s.API.Resources[operationResourceSingular]; ok {
-		operation.RegisterRoutes(mux, s.DB)
+		operation.RegisterRoutes(mux, s.Store.Operations())
 	}
 	mux.HandleFunc("GET /openapi.json", s.serveOpenAPI)
 	// Register user routes if users are enabled.
 	if s.usersEnabled {
-		user.RegisterRoutes(mux, s.DB)
+		user.RegisterRoutes(mux, s.Store.Users())
 	}
 	if len(s.oauthProviders) > 0 {
-		oauth.RegisterRoutes(mux, s.DB, s.oauthProviders)
+		oauth.RegisterRoutes(mux, s.Store.OAuth(), s.Store.Users(), s.oauthProviders)
 	}
 	for _, r := range s.API.Resources {
 		// Skip built-in resources — their routes are registered separately above.
@@ -676,7 +653,7 @@ func (s *State) rebuildMux() {
 		if s.singletonResources[r.Singular] {
 			// Singleton resources use different route patterns.
 			singletonPath := s.buildSingletonRoutePath(r)
-			resource.RegisterSingletonRoutes(mux, s.DB, r, singletonPath, s.resourceEnums[r.Singular], resource.UserScopeConfig{
+			resource.RegisterSingletonRoutes(mux, s.Store.Resources(), r, singletonPath, s.resourceEnums[r.Singular], resource.UserScopeConfig{
 				Enabled: s.usersEnabled && s.hasUserParent(r),
 			})
 			continue
@@ -691,7 +668,7 @@ func (s *State) rebuildMux() {
 				}
 			}
 		}
-		resource.RegisterRoutes(mux, s.DB, r, cmHandlers, s.resourceEnums[r.Singular], resource.FileFieldConfig{
+		resource.RegisterRoutes(mux, s.Store.Resources(), r, cmHandlers, s.resourceEnums[r.Singular], resource.FileFieldConfig{
 			Fields:    s.resourceFileFields[r.Singular],
 			FilesDir:  s.filesDir,
 			ServerURL: s.ServerURL,
@@ -1302,24 +1279,9 @@ func operationDescription(action, singular, plural string) string {
 	}
 }
 
-// standardFields are managed by the DB layer as fixed columns.
+// standardFields are managed by aepbase as fixed resource fields.
 var standardFields = map[string]bool{
 	"id": true, "path": true, "create_time": true, "update_time": true,
-}
-
-// userColumnsFromSchema returns column defs for user-defined properties only.
-func userColumnsFromSchema(schema *openapi.Schema) []db.ColumnDef {
-	var cols []db.ColumnDef
-	for name, prop := range schema.Properties {
-		if standardFields[name] {
-			continue
-		}
-		cols = append(cols, db.ColumnDef{
-			Name:    name,
-			SQLType: db.SchemaTypeToSQLite(prop.Type, prop.Format),
-		})
-	}
-	return cols
 }
 
 type muxWrapper struct {
@@ -1483,6 +1445,10 @@ func (s *State) GetDB() *sql.DB {
 	return s.DB
 }
 
+func (s *State) Definitions() meta.Store {
+	return s.Store.Definitions()
+}
+
 // wrapAsyncHandler wraps a custom method handler to run asynchronously.
 // It creates an Operation, returns 202 immediately, and runs the handler
 // in a background goroutine. When the handler completes, the operation is
@@ -1497,7 +1463,7 @@ func (s *State) wrapAsyncHandler(handler http.HandlerFunc) http.HandlerFunc {
 			Done:       false,
 			CreateTime: now,
 		}
-		if err := operation.Insert(s.DB, op); err != nil {
+		if err := s.Store.Operations().Insert(op); err != nil {
 			http.Error(w, fmt.Sprintf(`{"error":{"code":500,"message":"failed to create operation: %v"}}`, err), http.StatusInternalServerError)
 			return
 		}
@@ -1544,9 +1510,9 @@ func (s *State) wrapAsyncHandler(handler http.HandlerFunc) http.HandlerFunc {
 				if inner, ok := errMap["error"].(map[string]any); ok {
 					errMap = inner
 				}
-				operation.MarkDone(s.DB, opID, nil, errMap)
+				s.Store.Operations().MarkDone(opID, nil, errMap)
 			} else {
-				operation.MarkDone(s.DB, opID, respBody, nil)
+				s.Store.Operations().MarkDone(opID, respBody, nil)
 			}
 		}()
 

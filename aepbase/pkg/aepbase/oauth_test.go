@@ -308,7 +308,7 @@ func TestOAuthCallbackCreatesNewUser(t *testing.T) {
 		t.Fatalf("expected token in fragment, got %q", loc)
 	}
 
-	u, _, err := user.GetUserByEmail(st.GetDB(), "alice@example.com")
+	u, _, err := st.Store.Users().GetUserByEmail("alice@example.com")
 	if err != nil {
 		t.Fatalf("get user: %v", err)
 	}
@@ -336,7 +336,7 @@ func TestOAuthCallbackReturningUser(t *testing.T) {
 		t.Fatalf("second callback: expected 302, got %d", resp.StatusCode)
 	}
 
-	n, err := user.CountUsers(st.GetDB())
+	n, err := st.Store.Users().CountUsers()
 	if err != nil {
 		t.Fatalf("count: %v", err)
 	}
@@ -349,7 +349,7 @@ func TestOAuthAutoLinkByEmail(t *testing.T) {
 	mp := newMockProvider(t)
 	st, h := newTestStateWithOAuth(t, mp.provider("google"))
 
-	d := st.GetDB()
+	us := st.Store.Users()
 	hash, err := user.HashPassword("alice-pw")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
@@ -363,7 +363,7 @@ func TestOAuthAutoLinkByEmail(t *testing.T) {
 		CreateTime:  "2024-01-01T00:00:00Z",
 		UpdateTime:  "2024-01-01T00:00:00Z",
 	}
-	if err := user.InsertUser(d, existing, hash); err != nil {
+	if err := us.InsertUser(existing, hash); err != nil {
 		t.Fatalf("insert password user: %v", err)
 	}
 
@@ -372,7 +372,7 @@ func TestOAuthAutoLinkByEmail(t *testing.T) {
 		t.Fatalf("callback: expected 302, got %d", resp.StatusCode)
 	}
 
-	u, _, _ := user.GetUserByEmail(d, "alice@example.com")
+	u, _, _ := us.GetUserByEmail("alice@example.com")
 	if u == nil {
 		t.Fatal("user disappeared")
 	}
@@ -383,7 +383,7 @@ func TestOAuthAutoLinkByEmail(t *testing.T) {
 		t.Errorf("expected existing display name preserved, got %q", u.DisplayName)
 	}
 
-	n, _ := user.CountUsers(d)
+	n, _ := us.CountUsers()
 	if n != 2 {
 		t.Fatalf("expected 2 users, got %d", n)
 	}
@@ -422,7 +422,7 @@ func TestOAuthRegistrationDisabledRejectsNewUser(t *testing.T) {
 		t.Fatalf("expected 403, got %d: %s", resp.StatusCode, body)
 	}
 
-	n, err := user.CountUsers(st.GetDB())
+	n, err := st.Store.Users().CountUsers()
 	if err != nil {
 		t.Fatalf("count: %v", err)
 	}
@@ -435,7 +435,7 @@ func TestOAuthRegistrationDisabledStillAllowsLinking(t *testing.T) {
 	mp := newMockProvider(t)
 	st, h := newTestStateWithOAuth(t, mp.provider("google"))
 
-	d := st.GetDB()
+	us := st.Store.Users()
 	hash, err := user.HashPassword("alice-pw")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
@@ -449,7 +449,7 @@ func TestOAuthRegistrationDisabledStillAllowsLinking(t *testing.T) {
 		CreateTime:  "2024-01-01T00:00:00Z",
 		UpdateTime:  "2024-01-01T00:00:00Z",
 	}
-	if err := user.InsertUser(d, existing, hash); err != nil {
+	if err := us.InsertUser(existing, hash); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 
@@ -460,7 +460,7 @@ func TestOAuthRegistrationDisabledStillAllowsLinking(t *testing.T) {
 		t.Fatalf("expected 302 (link to existing user), got %d: %s", resp.StatusCode, body)
 	}
 
-	u, _, _ := user.GetUserByEmail(d, "alice@example.com")
+	u, _, _ := us.GetUserByEmail("alice@example.com")
 	if u == nil || u.ID != "alice-existing" {
 		t.Fatalf("expected linked to alice-existing, got %+v", u)
 	}

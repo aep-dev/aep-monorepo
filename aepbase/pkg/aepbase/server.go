@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
-	"github.com/aep-dev/aep-monorepo/aepbase/pkg/db"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/meta"
+	"github.com/aep-dev/aep-monorepo/aepbase/pkg/store/sqlite"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/user"
 )
 
@@ -128,13 +128,13 @@ func Run(opts ServerOptions) error {
 	} else {
 		dbPath = filepath.Join(opts.DataDir, opts.DBFile)
 	}
-	d, err := db.Init(dbPath)
+	st, err := sqlite.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("failed to initialize database: %v", err)
 	}
-	defer d.Close()
+	defer st.Close()
 
-	state := NewState(d, serverURL)
+	state := NewStateWithStore(st, serverURL)
 	state.CORSAllowedOrigins = opts.CORSAllowedOrigins
 	if opts.EnableFileFields {
 		state.EnableFileFields(filepath.Join(opts.DataDir, "files"))
@@ -152,7 +152,7 @@ func Run(opts ServerOptions) error {
 	}
 
 	// Load existing resource definitions from a previous run.
-	defs, err := meta.LoadAll(d)
+	defs, err := st.Definitions().LoadAll()
 	if err != nil {
 		return fmt.Errorf("failed to load resource definitions: %v", err)
 	}
@@ -189,7 +189,7 @@ func Run(opts ServerOptions) error {
 			Method:         cm.Method,
 			RequestSchema:  cm.RequestSchema,
 			ResponseSchema: cm.ResponseSchema,
-			Handler:        cm.Handler(d),
+			Handler:        cm.Handler(st.DB()),
 			Async:          cm.Async,
 		}); err != nil {
 			return fmt.Errorf("failed to register custom method %q: %v", cm.MethodName, err)
@@ -221,16 +221,16 @@ func CreateSuperuser(opts ServerOptions, email, displayName, password string) er
 		opts.DBFile = "aepbase.db"
 	}
 	dbPath := filepath.Join(opts.DataDir, opts.DBFile)
-	d, err := db.Init(dbPath)
+	st, err := sqlite.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("failed to initialize database: %w", err)
 	}
-	defer d.Close()
+	defer st.Close()
 
-	if err := user.CreateUsersTable(d); err != nil {
-		return fmt.Errorf("creating users table: %w", err)
+	if err := st.Users().EnsureTables(); err != nil {
+		return fmt.Errorf("creating users tables: %w", err)
 	}
-	if _, err := user.CreateSuperuser(d, email, displayName, password); err != nil {
+	if _, err := user.CreateSuperuser(st.Users(), email, displayName, password); err != nil {
 		return err
 	}
 	return nil

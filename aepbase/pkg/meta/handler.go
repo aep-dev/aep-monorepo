@@ -1,7 +1,7 @@
 package meta
 
 import (
-	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,14 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"encoding/base64"
 )
 
 // StateManager is the interface that the central state must implement.
 // This avoids a circular import between meta and aepbase.
 type StateManager interface {
-	GetDB() *sql.DB
+	Definitions() Store
 	AddResource(def ResourceDefinition) error
 	RemoveResource(singular string) error
 	UpdateResourceSchema(def ResourceDefinition, oldDef ResourceDefinition) error
@@ -80,9 +78,10 @@ func makeCreateHandler(state StateManager) http.HandlerFunc {
 		def.UpdateTime = now
 
 		// Validate parents exist (check both dynamic definitions and built-in resources).
+		defsStore := state.Definitions()
 		for _, parentSingular := range def.Parents {
 			if !state.HasResource(parentSingular) {
-				existing, err := getDefinition(state.GetDB(), parentSingular)
+				existing, err := defsStore.GetBySingular(parentSingular)
 				if err != nil {
 					writeError(w, http.StatusInternalServerError, fmt.Sprintf("checking parent: %v", err))
 					return
@@ -95,22 +94,22 @@ func makeCreateHandler(state StateManager) http.HandlerFunc {
 		}
 
 		// Check uniqueness.
-		existing, _ := getDefinitionByID(state.GetDB(), id)
+		existing, _ := defsStore.GetByID(id)
 		if existing != nil {
 			writeError(w, http.StatusConflict, fmt.Sprintf("definition with id %q already exists", id))
 			return
 		}
 
-		// Persist to _aep_resource_definitions.
-		if err := insertDefinition(state.GetDB(), &def); err != nil {
+		// Persist to resource definitions store.
+		if err := defsStore.Insert(&def); err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("saving definition: %v", err))
 			return
 		}
 
-		// Register routes and create table.
+		// Register routes and collection storage.
 		if err := state.AddResource(def); err != nil {
 			// Rollback the meta row.
-			deleteDefinition(state.GetDB(), id)
+			_ = defsStore.Delete(id)
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("registering resource: %v", err))
 			return
 		}
@@ -124,7 +123,7 @@ func makeCreateHandler(state StateManager) http.HandlerFunc {
 func makeGetHandler(state StateManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		def, err := getDefinitionByID(state.GetDB(), id)
+		def, err := state.Definitions().GetByID(id)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -159,7 +158,7 @@ func makeListHandler(state StateManager) http.HandlerFunc {
 			}
 		}
 
-		defs, err := listDefinitions(state.GetDB(), pageSize+1, cursor)
+		defs, err := state.Definitions().List(pageSize+1, cursor)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -187,7 +186,8 @@ func makeListHandler(state StateManager) http.HandlerFunc {
 func makeUpdateHandler(state StateManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		existing, err := getDefinitionByID(state.GetDB(), id)
+		defsStore := state.Definitions()
+		existing, err := defsStore.GetByID(id)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -261,13 +261,13 @@ func makeUpdateHandler(state StateManager) http.HandlerFunc {
 		now := time.Now().UTC().Format(time.RFC3339)
 		existing.UpdateTime = now
 
-		// Update schema in DB and SQLite table.
+		// Update schema in store and routes.
 		if err := state.UpdateResourceSchema(*existing, oldDef); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
-		if err := updateDefinition(state.GetDB(), existing); err != nil {
+		if err := defsStore.Update(existing); err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("saving definition: %v", err))
 			return
 		}
@@ -280,7 +280,8 @@ func makeUpdateHandler(state StateManager) http.HandlerFunc {
 func makeDeleteHandler(state StateManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		existing, err := getDefinitionByID(state.GetDB(), id)
+		defsStore := state.Definitions()
+		existing, err := defsStore.GetByID(id)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -295,60 +296,13 @@ func makeDeleteHandler(state StateManager) http.HandlerFunc {
 			return
 		}
 
-		if err := deleteDefinition(state.GetDB(), id); err != nil {
+		if err := defsStore.Delete(id); err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("deleting definition: %v", err))
 			return
 		}
 
 		w.WriteHeader(http.StatusNoContent)
 	}
-}
-
-// --- SQL helpers for _aep_resource_definitions ---
-
-func insertDefinition(db *sql.DB, def *ResourceDefinition) error {
-	schemaJSON, _ := json.Marshal(def.Schema)
-	parentsJSON, _ := json.Marshal(def.Parents)
-	examplesJSON, _ := json.Marshal(def.Examples)
-	enumsJSON, _ := json.Marshal(def.Enums)
-	fileFieldsJSON, _ := json.Marshal(def.FileFields)
-	singletonInt := 0
-	if def.Singleton {
-		singletonInt = 1
-	}
-	_, err := db.Exec(
-		"INSERT INTO _aep_resource_definitions (id, singular, plural, description, examples_json, schema_json, parents_json, enums_json, file_fields_json, singleton, create_time, update_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		def.ID, def.Singular, def.Plural, def.Description, string(examplesJSON), string(schemaJSON), string(parentsJSON), string(enumsJSON), string(fileFieldsJSON), singletonInt, def.CreateTime, def.UpdateTime,
-	)
-	return err
-}
-
-// SaveDefinition persists a resource definition to _aep_resource_definitions
-// if it does not already exist (matched by singular name or ID). It populates
-// ID, Path, CreateTime, and UpdateTime defaults when unset.
-func SaveDefinition(db *sql.DB, def *ResourceDefinition) error {
-	if def.ID == "" {
-		def.ID = def.Singular
-	}
-	def.Path = "aep-resource-definitions/" + def.ID
-	now := time.Now().UTC().Format(time.RFC3339)
-	if def.CreateTime == "" {
-		def.CreateTime = now
-	}
-	if def.UpdateTime == "" {
-		def.UpdateTime = now
-	}
-	if existing, err := getDefinition(db, def.Singular); err != nil {
-		return err
-	} else if existing != nil {
-		return nil
-	}
-	if existing, err := getDefinitionByID(db, def.ID); err != nil {
-		return err
-	} else if existing != nil {
-		return nil
-	}
-	return insertDefinition(db, def)
 }
 
 // extractFileFieldsFromRaw scans a raw resource definition JSON body and
@@ -393,105 +347,6 @@ func mergeStringSets(a, b []string) []string {
 		}
 	}
 	return out
-}
-
-func getDefinitionByID(db *sql.DB, id string) (*ResourceDefinition, error) {
-	row := db.QueryRow("SELECT id, singular, plural, description, examples_json, schema_json, parents_json, enums_json, file_fields_json, singleton, create_time, update_time FROM _aep_resource_definitions WHERE id = ?", id)
-	return scanDefinition(row)
-}
-
-func getDefinition(db *sql.DB, singular string) (*ResourceDefinition, error) {
-	row := db.QueryRow("SELECT id, singular, plural, description, examples_json, schema_json, parents_json, enums_json, file_fields_json, singleton, create_time, update_time FROM _aep_resource_definitions WHERE singular = ?", singular)
-	return scanDefinition(row)
-}
-
-func scanDefinition(row *sql.Row) (*ResourceDefinition, error) {
-	var def ResourceDefinition
-	var schemaJSON, parentsJSON, examplesJSON, enumsJSON, fileFieldsJSON string
-	var singletonInt int
-	err := row.Scan(&def.ID, &def.Singular, &def.Plural, &def.Description, &examplesJSON, &schemaJSON, &parentsJSON, &enumsJSON, &fileFieldsJSON, &singletonInt, &def.CreateTime, &def.UpdateTime)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	json.Unmarshal([]byte(schemaJSON), &def.Schema)
-	json.Unmarshal([]byte(parentsJSON), &def.Parents)
-	json.Unmarshal([]byte(examplesJSON), &def.Examples)
-	if enumsJSON != "" {
-		json.Unmarshal([]byte(enumsJSON), &def.Enums)
-	}
-	if fileFieldsJSON != "" {
-		json.Unmarshal([]byte(fileFieldsJSON), &def.FileFields)
-	}
-	def.Singleton = singletonInt != 0
-	def.Path = "aep-resource-definitions/" + def.ID
-	return &def, nil
-}
-
-func listDefinitions(db *sql.DB, limit int, cursor string) ([]ResourceDefinition, error) {
-	var rows *sql.Rows
-	var err error
-	if cursor != "" {
-		rows, err = db.Query(
-			"SELECT id, singular, plural, description, examples_json, schema_json, parents_json, enums_json, file_fields_json, singleton, create_time, update_time FROM _aep_resource_definitions WHERE id > ? ORDER BY id LIMIT ?",
-			cursor, limit,
-		)
-	} else {
-		rows, err = db.Query(
-			"SELECT id, singular, plural, description, examples_json, schema_json, parents_json, enums_json, file_fields_json, singleton, create_time, update_time FROM _aep_resource_definitions ORDER BY id LIMIT ?",
-			limit,
-		)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var defs []ResourceDefinition
-	for rows.Next() {
-		var def ResourceDefinition
-		var schemaJSON, parentsJSON, examplesJSON, enumsJSON, fileFieldsJSON string
-		var singletonInt int
-		if err := rows.Scan(&def.ID, &def.Singular, &def.Plural, &def.Description, &examplesJSON, &schemaJSON, &parentsJSON, &enumsJSON, &fileFieldsJSON, &singletonInt, &def.CreateTime, &def.UpdateTime); err != nil {
-			return nil, err
-		}
-		json.Unmarshal([]byte(schemaJSON), &def.Schema)
-		json.Unmarshal([]byte(parentsJSON), &def.Parents)
-		json.Unmarshal([]byte(examplesJSON), &def.Examples)
-		if enumsJSON != "" {
-			json.Unmarshal([]byte(enumsJSON), &def.Enums)
-		}
-		if fileFieldsJSON != "" {
-			json.Unmarshal([]byte(fileFieldsJSON), &def.FileFields)
-		}
-		def.Singleton = singletonInt != 0
-		def.Path = "aep-resource-definitions/" + def.ID
-		defs = append(defs, def)
-	}
-	return defs, nil
-}
-
-func updateDefinition(db *sql.DB, def *ResourceDefinition) error {
-	schemaJSON, _ := json.Marshal(def.Schema)
-	examplesJSON, _ := json.Marshal(def.Examples)
-	enumsJSON, _ := json.Marshal(def.Enums)
-	fileFieldsJSON, _ := json.Marshal(def.FileFields)
-	_, err := db.Exec(
-		"UPDATE _aep_resource_definitions SET description = ?, examples_json = ?, schema_json = ?, enums_json = ?, file_fields_json = ?, update_time = ? WHERE id = ?",
-		def.Description, string(examplesJSON), string(schemaJSON), string(enumsJSON), string(fileFieldsJSON), def.UpdateTime, def.ID,
-	)
-	return err
-}
-
-func deleteDefinition(db *sql.DB, id string) error {
-	_, err := db.Exec("DELETE FROM _aep_resource_definitions WHERE id = ?", id)
-	return err
-}
-
-func LoadAll(db *sql.DB) ([]ResourceDefinition, error) {
-	return listDefinitions(db, 10000, "")
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {

@@ -2,6 +2,7 @@ package resource
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -10,12 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"database/sql"
-
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/api"
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 
-	"github.com/aep-dev/aep-monorepo/aepbase/pkg/db"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/filestore"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/user"
 )
@@ -59,7 +57,7 @@ func checkUserScope(w http.ResponseWriter, req *http.Request, scope UserScopeCon
 	return false
 }
 
-func RegisterRoutes(mux *http.ServeMux, d *sql.DB, r *api.Resource, customMethods map[string]CustomMethodHandler, enums FieldEnums, files FileFieldConfig, scope UserScopeConfig) {
+func RegisterRoutes(mux *http.ServeMux, s Store, r *api.Resource, customMethods map[string]CustomMethodHandler, enums FieldEnums, files FileFieldConfig, scope UserScopeConfig) {
 	elems := r.PatternElems()
 	collectionPath := "/" + strings.Join(elems[:len(elems)-1], "/")
 	resourcePath := "/" + strings.Join(elems, "/")
@@ -67,28 +65,28 @@ func RegisterRoutes(mux *http.ServeMux, d *sql.DB, r *api.Resource, customMethod
 	// The last pattern element is the resource ID param, e.g. "{book_id}".
 	idParam := strings.Trim(elems[len(elems)-1], "{}")
 
-	mux.HandleFunc("POST "+collectionPath, makeCreateHandler(d, r, enums, files, scope))
-	mux.HandleFunc("GET "+collectionPath, makeListHandler(d, r, files, scope))
-	mux.HandleFunc("GET "+resourcePath, makeGetOrCustomHandler(d, r, customMethods, idParam, files, scope))
+	mux.HandleFunc("POST "+collectionPath, makeCreateHandler(s, r, enums, files, scope))
+	mux.HandleFunc("GET "+collectionPath, makeListHandler(s, r, files, scope))
+	mux.HandleFunc("GET "+resourcePath, makeGetOrCustomHandler(s, r, customMethods, idParam, files, scope))
 	mux.HandleFunc("POST "+resourcePath, makePostCustomHandler(r, customMethods, idParam))
-	mux.HandleFunc("PATCH "+resourcePath, makeUpdateHandler(d, r, idParam, enums, files, scope))
-	mux.HandleFunc("PUT "+resourcePath, makeApplyHandler(d, r, idParam, enums, files, scope))
-	mux.HandleFunc("DELETE "+resourcePath, makeDeleteHandler(d, r, idParam, files, scope))
+	mux.HandleFunc("PATCH "+resourcePath, makeUpdateHandler(s, r, idParam, enums, files, scope))
+	mux.HandleFunc("PUT "+resourcePath, makeApplyHandler(s, r, idParam, enums, files, scope))
+	mux.HandleFunc("DELETE "+resourcePath, makeDeleteHandler(s, r, idParam, files, scope))
 }
 
 // RegisterSingletonRoutes registers GET and PATCH routes for a singleton resource.
 // Singleton resources have a fixed path like /parents/{parent_id}/singular
 // with no collection endpoints and no resource ID in the path.
-func RegisterSingletonRoutes(mux *http.ServeMux, d *sql.DB, r *api.Resource, singletonPath string, enums FieldEnums, scope UserScopeConfig) {
-	mux.HandleFunc("GET "+singletonPath, makeSingletonGetHandler(d, r, scope))
-	mux.HandleFunc("PATCH "+singletonPath, makeSingletonUpdateHandler(d, r, enums, scope))
+func RegisterSingletonRoutes(mux *http.ServeMux, s Store, r *api.Resource, singletonPath string, enums FieldEnums, scope UserScopeConfig) {
+	mux.HandleFunc("GET "+singletonPath, makeSingletonGetHandler(s, r, scope))
+	mux.HandleFunc("PATCH "+singletonPath, makeSingletonUpdateHandler(s, r, enums, scope))
 }
 
 // makeGetOrCustomHandler returns a handler that serves GET for both regular
 // resources and GET-based custom methods. Go 1.22's {wildcard} matches
 // "id:method" as a single value, so we check for a colon to dispatch.
-func makeGetOrCustomHandler(d *sql.DB, r *api.Resource, customMethods map[string]CustomMethodHandler, idParam string, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
-	getHandler := makeGetHandler(d, r, idParam, files, scope)
+func makeGetOrCustomHandler(s Store, r *api.Resource, customMethods map[string]CustomMethodHandler, idParam string, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
+	getHandler := makeGetHandler(s, r, idParam, files, scope)
 	return func(w http.ResponseWriter, req *http.Request) {
 		rawID := req.PathValue(idParam)
 		if id, methodName, ok := splitCustomMethod(rawID); ok {
@@ -137,7 +135,7 @@ func splitCustomMethod(rawID string) (string, string, bool) {
 	return rawID[:idx], rawID[idx+1:], true
 }
 
-func makeCreateHandler(d *sql.DB, r *api.Resource, enums FieldEnums, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
+func makeCreateHandler(s Store, r *api.Resource, enums FieldEnums, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if checkUserScope(w, req, scope) {
 			return
@@ -212,8 +210,8 @@ func makeCreateHandler(d *sql.DB, r *api.Resource, enums FieldEnums, files FileF
 			Fields:     fields,
 		}
 
-		if err := Insert(d, r.Plural, stored, directParentIDs, r.Schema); err != nil {
-			if isUniqueConstraintError(err) {
+		if err := s.Insert(r.Plural, stored, directParentIDs, r.Schema); err != nil {
+			if errors.Is(err, ErrAlreadyExists) {
 				writeError(w, http.StatusConflict, fmt.Sprintf("resource %q already exists", path))
 				return
 			}
@@ -225,7 +223,7 @@ func makeCreateHandler(d *sql.DB, r *api.Resource, enums FieldEnums, files FileF
 	}
 }
 
-func makeGetHandler(d *sql.DB, r *api.Resource, idParam string, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
+func makeGetHandler(s Store, r *api.Resource, idParam string, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if checkUserScope(w, req, scope) {
 			return
@@ -234,7 +232,7 @@ func makeGetHandler(d *sql.DB, r *api.Resource, idParam string, files FileFieldC
 		id := req.PathValue(idParam)
 		path := buildResourcePath(r, parentIDs, id)
 
-		stored, err := Get(d, r.Plural, path, r.Schema)
+		stored, err := s.Get(r.Plural, path, r.Schema)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -248,7 +246,7 @@ func makeGetHandler(d *sql.DB, r *api.Resource, idParam string, files FileFieldC
 	}
 }
 
-func makeListHandler(d *sql.DB, r *api.Resource, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
+func makeListHandler(s Store, r *api.Resource, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if checkUserScope(w, req, scope) {
 			return
@@ -283,9 +281,14 @@ func makeListHandler(d *sql.DB, r *api.Resource, files FileFieldConfig, scope Us
 			filter = req.URL.Query().Get("filter")
 		}
 
-		results, nextPageToken, err := List(d, r.Plural, parentIDs, r.Schema, pageSize, pageToken, skip, filter)
+		results, nextPageToken, err := s.List(r.Plural, parentIDs, r.Schema, ListOptions{
+			PageSize:  pageSize,
+			PageToken: pageToken,
+			Skip:      skip,
+			Filter:    filter,
+		})
 		if err != nil {
-			if strings.Contains(err.Error(), "invalid filter") {
+			if errors.Is(err, ErrInvalidFilter) || strings.Contains(err.Error(), "invalid filter") {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
@@ -310,7 +313,7 @@ func makeListHandler(d *sql.DB, r *api.Resource, files FileFieldConfig, scope Us
 	}
 }
 
-func makeUpdateHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEnums, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
+func makeUpdateHandler(s Store, r *api.Resource, idParam string, enums FieldEnums, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if checkUserScope(w, req, scope) {
 			return
@@ -319,7 +322,7 @@ func makeUpdateHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEn
 		id := req.PathValue(idParam)
 		path := buildResourcePath(r, parentIDs, id)
 
-		existing, err := Get(d, r.Plural, path, r.Schema)
+		existing, err := s.Get(r.Plural, path, r.Schema)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -379,7 +382,7 @@ func makeUpdateHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEn
 		now := time.Now().UTC().Format(time.RFC3339)
 		existing.UpdateTime = now
 
-		if err := Update(d, r.Plural, path, existing.Fields, now, r.Schema); err != nil {
+		if err := s.Update(r.Plural, path, existing.Fields, now, r.Schema); err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to update resource: %v", err))
 			return
 		}
@@ -391,7 +394,7 @@ func makeUpdateHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEn
 // makeApplyHandler returns a handler for the Apply (PUT) method.
 // Apply is a declarative create-or-update: if the resource exists it replaces it fully,
 // if it doesn't exist it creates it.
-func makeApplyHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEnums, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
+func makeApplyHandler(s Store, r *api.Resource, idParam string, enums FieldEnums, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if checkUserScope(w, req, scope) {
 			return
@@ -451,7 +454,7 @@ func makeApplyHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEnu
 		now := time.Now().UTC().Format(time.RFC3339)
 
 		// Check if the resource already exists.
-		existing, err := Get(d, r.Plural, path, r.Schema)
+		existing, err := s.Get(r.Plural, path, r.Schema)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -462,7 +465,7 @@ func makeApplyHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEnu
 			existing.Fields = fields
 			existing.UpdateTime = now
 
-			if err := Update(d, r.Plural, path, existing.Fields, now, r.Schema); err != nil {
+			if err := s.Update(r.Plural, path, existing.Fields, now, r.Schema); err != nil {
 				writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to update resource: %v", err))
 				return
 			}
@@ -476,7 +479,7 @@ func makeApplyHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEnu
 				UpdateTime: now,
 				Fields:     fields,
 			}
-			if err := Insert(d, r.Plural, stored, directParentIDs, r.Schema); err != nil {
+			if err := s.Insert(r.Plural, stored, directParentIDs, r.Schema); err != nil {
 				writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to create resource: %v", err))
 				return
 			}
@@ -485,7 +488,7 @@ func makeApplyHandler(d *sql.DB, r *api.Resource, idParam string, enums FieldEnu
 	}
 }
 
-func makeDeleteHandler(d *sql.DB, r *api.Resource, idParam string, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
+func makeDeleteHandler(s Store, r *api.Resource, idParam string, files FileFieldConfig, scope UserScopeConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if checkUserScope(w, req, scope) {
 			return
@@ -494,7 +497,7 @@ func makeDeleteHandler(d *sql.DB, r *api.Resource, idParam string, files FileFie
 		id := req.PathValue(idParam)
 		path := buildResourcePath(r, parentIDs, id)
 
-		deleted, err := Delete(d, r.Plural, path)
+		deleted, err := s.Delete(r.Plural, path)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -515,7 +518,7 @@ func makeDeleteHandler(d *sql.DB, r *api.Resource, idParam string, files FileFie
 
 // makeSingletonGetHandler returns a handler for GET on a singleton resource.
 // If the singleton doesn't exist yet, it is implicitly created with default values.
-func makeSingletonGetHandler(d *sql.DB, r *api.Resource, scope UserScopeConfig) http.HandlerFunc {
+func makeSingletonGetHandler(s Store, r *api.Resource, scope UserScopeConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if checkUserScope(w, req, scope) {
 			return
@@ -523,7 +526,7 @@ func makeSingletonGetHandler(d *sql.DB, r *api.Resource, scope UserScopeConfig) 
 		parentIDs := extractSingletonParentIDs(req, r)
 		path := buildSingletonPath(r, parentIDs)
 
-		stored, err := Get(d, r.Plural, path, r.Schema)
+		stored, err := s.Get(r.Plural, path, r.Schema)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -539,7 +542,7 @@ func makeSingletonGetHandler(d *sql.DB, r *api.Resource, scope UserScopeConfig) 
 				Fields:     make(map[string]any),
 			}
 			directParentIDs := extractDirectParentIDs(parentIDs, r)
-			if err := Insert(d, r.Plural, stored, directParentIDs, r.Schema); err != nil {
+			if err := s.Insert(r.Plural, stored, directParentIDs, r.Schema); err != nil {
 				writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to create singleton: %v", err))
 				return
 			}
@@ -551,7 +554,7 @@ func makeSingletonGetHandler(d *sql.DB, r *api.Resource, scope UserScopeConfig) 
 
 // makeSingletonUpdateHandler returns a handler for PATCH on a singleton resource.
 // If the singleton doesn't exist yet, it is implicitly created with the patch values.
-func makeSingletonUpdateHandler(d *sql.DB, r *api.Resource, enums FieldEnums, scope UserScopeConfig) http.HandlerFunc {
+func makeSingletonUpdateHandler(s Store, r *api.Resource, enums FieldEnums, scope UserScopeConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if checkUserScope(w, req, scope) {
 			return
@@ -592,7 +595,7 @@ func makeSingletonUpdateHandler(d *sql.DB, r *api.Resource, enums FieldEnums, sc
 			return
 		}
 
-		existing, err := Get(d, r.Plural, path, r.Schema)
+		existing, err := s.Get(r.Plural, path, r.Schema)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("database error: %v", err))
 			return
@@ -610,7 +613,7 @@ func makeSingletonUpdateHandler(d *sql.DB, r *api.Resource, enums FieldEnums, sc
 				Fields:     patch,
 			}
 			directParentIDs := extractDirectParentIDs(parentIDs, r)
-			if err := Insert(d, r.Plural, existing, directParentIDs, r.Schema); err != nil {
+			if err := s.Insert(r.Plural, existing, directParentIDs, r.Schema); err != nil {
 				writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to create singleton: %v", err))
 				return
 			}
@@ -621,7 +624,7 @@ func makeSingletonUpdateHandler(d *sql.DB, r *api.Resource, enums FieldEnums, sc
 			}
 			existing.UpdateTime = now
 
-			if err := Update(d, r.Plural, path, existing.Fields, now, r.Schema); err != nil {
+			if err := s.Update(r.Plural, path, existing.Fields, now, r.Schema); err != nil {
 				writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to update singleton: %v", err))
 				return
 			}
@@ -896,19 +899,4 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func generateID() string {
 	return fmt.Sprintf("%x", time.Now().UnixNano())
-}
-
-func isUniqueConstraintError(err error) bool {
-	return strings.Contains(err.Error(), "UNIQUE constraint failed")
-}
-
-func columnsFromSchema(schema *openapi.Schema) []db.ColumnDef {
-	var cols []db.ColumnDef
-	for name, prop := range schema.Properties {
-		cols = append(cols, db.ColumnDef{
-			Name:    name,
-			SQLType: db.SchemaTypeToSQLite(prop.Type, prop.Format),
-		})
-	}
-	return cols
 }

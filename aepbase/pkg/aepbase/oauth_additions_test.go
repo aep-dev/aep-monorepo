@@ -34,15 +34,14 @@ func usersState(t *testing.T) (*aepbase.State, *httptest.Server) {
 // TestWhoamiUsersMe verifies GET /users/me resolves to the token holder.
 func TestWhoamiUsersMe(t *testing.T) {
 	state, ts := usersState(t)
-	d := state.GetDB()
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	u := &user.User{ID: "u1", Path: "users/u1", Email: "a@b.com", Type: user.TypeRegular, CreateTime: now, UpdateTime: now}
-	if err := user.InsertUser(d, u, "x"); err != nil {
+	if err := state.Store.Users().InsertUser(u, "x"); err != nil {
 		t.Fatalf("InsertUser: %v", err)
 	}
 	token, _ := user.GenerateToken()
-	if err := user.InsertToken(d, token, "u1"); err != nil {
+	if err := state.Store.Users().InsertToken(token, "u1"); err != nil {
 		t.Fatalf("InsertToken: %v", err)
 	}
 

@@ -1,11 +1,7 @@
 package operation
 
 import (
-	"database/sql"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -19,145 +15,18 @@ type Operation struct {
 	CreateTime string         `json:"create_time"`
 }
 
-// Insert creates a new operation in the database.
-func Insert(d *sql.DB, op *Operation) error {
-	var errJSON, respJSON sql.NullString
-	if op.Error != nil {
-		b, err := json.Marshal(op.Error)
-		if err != nil {
-			return fmt.Errorf("marshaling error: %w", err)
-		}
-		errJSON = sql.NullString{String: string(b), Valid: true}
-	}
-	if op.Response != nil {
-		b, err := json.Marshal(op.Response)
-		if err != nil {
-			return fmt.Errorf("marshaling response: %w", err)
-		}
-		respJSON = sql.NullString{String: string(b), Valid: true}
-	}
-	done := 0
-	if op.Done {
-		done = 1
-	}
-	_, err := d.Exec(
-		`INSERT INTO _operations (id, path, done, error_json, response_json, create_time) VALUES (?, ?, ?, ?, ?, ?)`,
-		op.ID, op.Path, done, errJSON, respJSON, op.CreateTime,
-	)
-	return err
-}
-
-// Get retrieves an operation by path.
-func Get(d *sql.DB, path string) (*Operation, error) {
-	row := d.QueryRow(`SELECT id, path, done, error_json, response_json, create_time FROM _operations WHERE path = ?`, path)
-	return scanOperation(row)
-}
-
-// GetByID retrieves an operation by ID.
-func GetByID(d *sql.DB, id string) (*Operation, error) {
-	row := d.QueryRow(`SELECT id, path, done, error_json, response_json, create_time FROM _operations WHERE id = ?`, id)
-	return scanOperation(row)
-}
-
-func scanOperation(row *sql.Row) (*Operation, error) {
-	var op Operation
-	var done int
-	var errJSON, respJSON sql.NullString
-	if err := row.Scan(&op.ID, &op.Path, &done, &errJSON, &respJSON, &op.CreateTime); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
-		}
-		return nil, err
-	}
-	op.Done = done != 0
-	if errJSON.Valid {
-		json.Unmarshal([]byte(errJSON.String), &op.Error)
-	}
-	if respJSON.Valid {
-		json.Unmarshal([]byte(respJSON.String), &op.Response)
-	}
-	return &op, nil
-}
-
-// MarkDone updates an operation as completed with a response or error.
-func MarkDone(d *sql.DB, id string, response any, opErr map[string]any) error {
-	var respJSON sql.NullString
-	if response != nil {
-		b, err := json.Marshal(response)
-		if err != nil {
-			return fmt.Errorf("marshaling response: %w", err)
-		}
-		respJSON = sql.NullString{String: string(b), Valid: true}
-	}
-	var errJSON sql.NullString
-	if opErr != nil {
-		b, err := json.Marshal(opErr)
-		if err != nil {
-			return fmt.Errorf("marshaling error: %w", err)
-		}
-		errJSON = sql.NullString{String: string(b), Valid: true}
-	}
-	_, err := d.Exec(
-		`UPDATE _operations SET done = 1, response_json = ?, error_json = ? WHERE id = ?`,
-		respJSON, errJSON, id,
-	)
-	return err
-}
-
-// List returns a paginated list of operations.
-func List(d *sql.DB, pageSize int, pageToken string) ([]Operation, string, error) {
-	var whereClauses []string
-	var args []any
-
-	if pageToken != "" {
-		cursor, err := base64.StdEncoding.DecodeString(pageToken)
-		if err == nil && len(cursor) > 0 {
-			whereClauses = append(whereClauses, "id > ?")
-			args = append(args, string(cursor))
-		}
-	}
-
-	where := ""
-	if len(whereClauses) > 0 {
-		where = " WHERE " + strings.Join(whereClauses, " AND ")
-	}
-
-	fetchCount := pageSize + 1
-	query := fmt.Sprintf(`SELECT id, path, done, error_json, response_json, create_time FROM _operations%s ORDER BY id LIMIT ?`, where)
-	args = append(args, fetchCount)
-
-	rows, err := d.Query(query, args...)
-	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-
-	var results []Operation
-	for rows.Next() {
-		var op Operation
-		var done int
-		var errJSON, respJSON sql.NullString
-		if err := rows.Scan(&op.ID, &op.Path, &done, &errJSON, &respJSON, &op.CreateTime); err != nil {
-			return nil, "", err
-		}
-		op.Done = done != 0
-		if errJSON.Valid {
-			json.Unmarshal([]byte(errJSON.String), &op.Error)
-		}
-		if respJSON.Valid {
-			json.Unmarshal([]byte(respJSON.String), &op.Response)
-		}
-		results = append(results, op)
-	}
-
-	nextPageToken := ""
-	if len(results) > pageSize {
-		lastID := results[pageSize-1].ID
-		nextPageToken = base64.StdEncoding.EncodeToString([]byte(lastID))
-		results = results[:pageSize]
-	}
-
-	return results, nextPageToken, nil
+// Store persists long-running operations.
+type Store interface {
+	// Insert creates a new operation.
+	Insert(op *Operation) error
+	// Get retrieves an operation by path, or nil if not found.
+	Get(path string) (*Operation, error)
+	// GetByID retrieves an operation by ID, or nil if not found.
+	GetByID(id string) (*Operation, error)
+	// MarkDone updates an operation as completed with a response or error.
+	MarkDone(id string, response any, opErr map[string]any) error
+	// List returns a paginated list of operations ordered by ID.
+	List(pageSize int, pageToken string) ([]Operation, string, error)
 }
 
 // GenerateID creates a unique operation ID.

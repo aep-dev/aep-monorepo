@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "sqlite",
+    srcs = [
+        "definitions.go",
+        "oauth.go",
+        "operations.go",
+        "resources.go",
+        "store.go",
+        "users.go",
+    ],
+    importpath = "github.com/aep-dev/aep-monorepo/aepbase/pkg/store/sqlite",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//aep-lib-go/pkg/openapi",
+        "//aepbase/pkg/cel2sql",
+        "//aepbase/pkg/db",
+        "//aepbase/pkg/meta",
+        "//aepbase/pkg/oauth",
+        "//aepbase/pkg/operation",
+        "//aepbase/pkg/resource",
+        "//aepbase/pkg/store",
+        "//aepbase/pkg/user",
+        "@com_github_google_cel_go//cel:go_default_library",
+    ],
+)

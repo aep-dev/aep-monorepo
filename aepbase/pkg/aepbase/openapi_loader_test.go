@@ -10,7 +10,6 @@ import (
 
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/aepbase"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/db"
-	"github.com/aep-dev/aep-monorepo/aepbase/pkg/meta"
 )
 
 func TestLoadOpenAPI_RoundTripFromAepbaseOpenAPI(t *testing.T) {
@@ -281,9 +280,9 @@ components:
 	}
 	defer d2.Close()
 	s2 := aepbase.NewState(d2, "http://localhost:8080")
-	defs, err := meta.LoadAll(d2)
+	defs, err := s2.Store.Definitions().LoadAll()
 	if err != nil {
-		t.Fatalf("meta.LoadAll: %v", err)
+		t.Fatalf("Definitions.LoadAll: %v", err)
 	}
 	for _, def := range defs {
 		if err := s2.AddResource(def); err != nil {
@@ -381,9 +380,9 @@ components:
 	if err := state.LoadOpenAPIBytes([]byte(spec), ""); err == nil {
 		t.Fatal("expected LoadOpenAPIBytes to fail when file fields are disabled")
 	}
-	defs, err := meta.LoadAll(state.DB)
+	defs, err := state.Store.Definitions().LoadAll()
 	if err != nil {
-		t.Fatalf("meta.LoadAll: %v", err)
+		t.Fatalf("Definitions.LoadAll: %v", err)
 	}
 	if len(defs) != 0 {
 		t.Fatalf("expected no persisted definitions after AddResource failure, got %d: %+v", len(defs), defs)

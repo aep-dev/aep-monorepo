@@ -2,7 +2,6 @@ package user
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -25,7 +24,7 @@ func WithContext(ctx context.Context, u *User) context.Context {
 // Middleware validates the Authorization header and injects the User into
 // the request context. POST /users/:login, /oauth/..., GET /openapi.json,
 // and CORS preflights are exempt.
-func Middleware(d *sql.DB) func(http.Handler) http.Handler {
+func Middleware(s Store) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost && r.URL.Path == "/users/:login" {
@@ -52,7 +51,7 @@ func Middleware(d *sql.DB) func(http.Handler) http.Handler {
 				return
 			}
 
-			u, err := GetUserByToken(d, token)
+			u, err := s.GetUserByToken(token)
 			if err != nil {
 				writeAuthError(w, http.StatusInternalServerError, "failed to validate token")
 				return

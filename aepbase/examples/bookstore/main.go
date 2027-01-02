@@ -11,7 +11,7 @@ import (
 
 	"github.com/aep-dev/aep-monorepo/aep-lib-go/pkg/openapi"
 	"github.com/aep-dev/aep-monorepo/aepbase/pkg/aepbase"
-	"github.com/aep-dev/aep-monorepo/aepbase/pkg/resource"
+	"github.com/aep-dev/aep-monorepo/aepbase/pkg/store/sqlite"
 )
 
 func main() {
@@ -87,13 +87,14 @@ func main() {
 }
 
 func makePublishHandler(d *sql.DB) http.HandlerFunc {
+	resources := sqlite.Wrap(d).Resources()
 	return func(w http.ResponseWriter, r *http.Request) {
 		bookID := r.PathValue("book_id")
 		publisherID := r.PathValue("publisher_id")
 
 		path := fmt.Sprintf("publishers/%s/books/%s", publisherID, bookID)
 
-		stored, err := resource.Get(d, "books", path, bookSchema())
+		stored, err := resources.Get("books", path, bookSchema())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -104,7 +105,7 @@ func makePublishHandler(d *sql.DB) http.HandlerFunc {
 		}
 
 		stored.Fields["published"] = true
-		if err := resource.Update(d, "books", path, stored.Fields, stored.UpdateTime, bookSchema()); err != nil {
+		if err := resources.Update("books", path, stored.Fields, stored.UpdateTime, bookSchema()); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -118,6 +119,7 @@ func makePublishHandler(d *sql.DB) http.HandlerFunc {
 }
 
 func makePurchaseHandler(d *sql.DB) http.HandlerFunc {
+	resources := sqlite.Wrap(d).Resources()
 	return func(w http.ResponseWriter, r *http.Request) {
 		bookID := r.PathValue("book_id")
 		publisherID := r.PathValue("publisher_id")
@@ -134,7 +136,7 @@ func makePurchaseHandler(d *sql.DB) http.HandlerFunc {
 
 		path := fmt.Sprintf("publishers/%s/books/%s", publisherID, bookID)
 
-		stored, err := resource.Get(d, "books", path, bookSchema())
+		stored, err := resources.Get("books", path, bookSchema())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -155,7 +157,7 @@ func makePurchaseHandler(d *sql.DB) http.HandlerFunc {
 		newCount := currentCount + quantity
 		stored.Fields["purchase_count"] = newCount
 
-		if err := resource.Update(d, "books", path, stored.Fields, stored.UpdateTime, bookSchema()); err != nil {
+		if err := resources.Update("books", path, stored.Fields, stored.UpdateTime, bookSchema()); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
