@@ -43,131 +43,163 @@ const spectralCopy = `extends:
 >
   <div class="aep-wrap">
     <div class="aep-eco-head">
-      <h2 id="ecosystem-heading">One shared interface, not another layer</h2>
-      <a href="/tooling-and-ecosystem">Full tooling &amp; ecosystem guide →</a>
+      <div>
+        <h2 id="ecosystem-heading">
+          One standard interface across every tool
+        </h2>
+        <p class="aep-eco-sub">
+          There is no proxy or runtime layer. Both servers and clients conform
+          to the same OpenAPI or Protobuf conventions so any tool works directly
+          against any AEP service.
+        </p>
+      </div>
+      <a href="/tooling-and-ecosystem">Full tooling guide →</a>
     </div>
 
-    <!-- Shared Standard Interface Diagram (No Middlebox) -->
+    <!-- Architecture comparison -->
     <div class="aep-compare-card">
       <div class="aep-compare-col aep-compare-left">
-        <div class="aep-compare-kicker">
-          <h3>Without a shared standard</h3>
-          <span class="aep-compare-meta">Every API has its own shape</span>
-        </div>
+        <h3>Ad-hoc APIs</h3>
         <svg
           class="aep-iface-svg"
-          viewBox="0 0 490 234"
+          viewBox="0 0 490 226"
           width="100%"
           xmlns="http://www.w3.org/2000/svg"
           role="img"
-          aria-label="Without a shared standard, each API invents its own interface shape, requiring bespoke clients per service"
+          aria-label="Without a shared standard, each API defines custom pagination and method paths, requiring bespoke clients per service"
         >
-          <text x="10" y="16" class="if-axis">YOUR APIS</text>
-          <text x="480" y="16" text-anchor="end" class="if-axis"
-            >BESPOKE CLIENTS</text
+          <text x="6" y="14" class="if-axis">Services</text>
+          <text x="484" y="14" text-anchor="end" class="if-axis"
+            >Custom clients</text
           >
 
-          <!-- API 1: jagged profile -->
-          <path
-            d="M 10 34 L 184 34 L 198 48 L 184 62 L 198 76 L 184 90 L 10 90 Z"
-            class="if-adhoc-api"></path>
-          <text x="24" y="58" class="if-adhoc-title">Billing API</text>
-          <text x="24" y="76" class="if-adhoc-sub">?page=2 · /createInvoice</text
+          <!-- Row 1 -->
+          <rect
+            x="6"
+            y="28"
+            width="192"
+            height="54"
+            rx="5"
+            class="if-adhoc-box"></rect>
+          <text x="20" y="51" class="if-adhoc-title">Billing API</text>
+          <text x="20" y="69" class="if-adhoc-sub">?page=2 · /createInvoice</text
           >
-
-          <line x1="206" y1="62" x2="286" y2="62" class="if-adhoc-gap"></line>
-
-          <path
-            d="M 294 34 L 480 34 L 480 90 L 294 90 L 308 76 L 294 62 L 308 48 Z"
-            class="if-adhoc-client"></path>
-          <text x="320" y="58" class="if-adhoc-ctitle"
+          <line x1="204" y1="55" x2="286" y2="55" class="if-adhoc-line"></line>
+          <rect
+            x="292"
+            y="28"
+            width="192"
+            height="54"
+            rx="5"
+            class="if-adhoc-client"></rect>
+          <text x="306" y="51" class="if-adhoc-ctitle"
             >Billing CLI &amp; provider</text
           >
-          <text x="320" y="76" class="if-adhoc-sub">Only works with Billing</text
+          <text x="306" y="69" class="if-adhoc-sub">Maintained per service</text>
+
+          <!-- Row 2 -->
+          <rect
+            x="6"
+            y="96"
+            width="192"
+            height="54"
+            rx="5"
+            class="if-adhoc-box"></rect>
+          <text x="20" y="119" class="if-adhoc-title">Catalog API</text>
+          <text x="20" y="137" class="if-adhoc-sub">?cursor= · /update_item</text
           >
-
-          <!-- API 2: stepped profile -->
-          <path
-            d="M 10 104 L 186 104 L 186 118 L 198 118 L 198 146 L 186 146 L 186 160 L 10 160 Z"
-            class="if-adhoc-api"></path>
-          <text x="24" y="128" class="if-adhoc-title">Catalog API</text>
-          <text x="24" y="146" class="if-adhoc-sub">?cursor= · /update_item</text
-          >
-
-          <line x1="206" y1="132" x2="286" y2="132" class="if-adhoc-gap"></line>
-
-          <path
-            d="M 294 104 L 480 104 L 480 160 L 294 160 L 294 146 L 306 146 L 306 118 L 294 118 Z"
-            class="if-adhoc-client"></path>
-          <text x="320" y="128" class="if-adhoc-ctitle"
+          <line x1="204" y1="123" x2="286" y2="123" class="if-adhoc-line"></line>
+          <rect
+            x="292"
+            y="96"
+            width="192"
+            height="54"
+            rx="5"
+            class="if-adhoc-client"></rect>
+          <text x="306" y="119" class="if-adhoc-ctitle"
             >Catalog CLI &amp; scripts</text
           >
-          <text x="320" y="146" class="if-adhoc-sub"
-            >Only works with Catalog</text
-          >
+          <text x="306" y="137" class="if-adhoc-sub">Maintained per service</text>
 
-          <!-- API 3: concave arc profile -->
-          <path
-            d="M 10 174 L 194 174 Q 178 202 194 230 L 10 230 Z"
-            class="if-adhoc-api"></path>
-          <text x="24" y="198" class="if-adhoc-title">Users API</text>
-          <text x="24" y="216" class="if-adhoc-sub">POST /doAction · custom</text
+          <!-- Row 3 -->
+          <rect
+            x="6"
+            y="164"
+            width="192"
+            height="54"
+            rx="5"
+            class="if-adhoc-box"></rect>
+          <text x="20" y="187" class="if-adhoc-title">Users API</text>
+          <text x="20" y="205" class="if-adhoc-sub">POST /doAction · custom</text
           >
-
-          <line x1="198" y1="202" x2="286" y2="202" class="if-adhoc-gap"></line>
-
-          <path
-            d="M 304 174 L 480 174 L 480 230 L 304 230 Q 288 202 304 174 Z"
-            class="if-adhoc-client"></path>
-          <text x="320" y="198" class="if-adhoc-ctitle">Raw Swagger / curl</text
+          <line x1="204" y1="191" x2="286" y2="191" class="if-adhoc-line"></line>
+          <rect
+            x="292"
+            y="164"
+            width="192"
+            height="54"
+            rx="5"
+            class="if-adhoc-client"></rect>
+          <text x="306" y="187" class="if-adhoc-ctitle"
+            >Raw Swagger / curl</text
           >
-          <text x="320" y="216" class="if-adhoc-sub"
+          <text x="306" y="205" class="if-adhoc-sub"
             >No shared UI or Terraform</text
           >
         </svg>
         <p class="aep-compare-caption">
-          <strong>Nothing is interchangeable.</strong> Because every API invents its
-          own interface conventions, every client has to be custom-built per service.
+          Each service invents its own conventions, so every client has to be
+          written and maintained separately.
         </p>
       </div>
 
       <div class="aep-compare-col aep-compare-right">
-        <div class="aep-compare-kicker">
-          <h3>With the AEP standard</h3>
-          <span class="aep-compare-meta aep-compare-meta-accent"
-            >Direct · Same interface everywhere</span
-          >
-        </div>
+        <h3>AEP-compliant APIs</h3>
         <svg
           class="aep-iface-svg"
-          viewBox="0 0 490 234"
+          viewBox="0 0 490 226"
           width="100%"
           xmlns="http://www.w3.org/2000/svg"
           role="img"
-          aria-label="With the AEP-2026 standard, every API and every shared client conforms to the same interface specification and connects directly"
+          aria-label="With AEP-2026, any compliant API connects directly to any shared client such as terraform-provider-aep, aep-explorer, aepcli, or aep-mcp-server"
         >
-          <text x="10" y="16" class="if-axis">ANY AEP API</text>
-          <text x="245" y="16" text-anchor="middle" class="if-spec-label"
-            >AEP-2026 SPEC</text
+          <text x="6" y="14" class="if-axis">Any AEP API</text>
+          <text x="245" y="14" text-anchor="middle" class="if-spec-label"
+            >aep-2026</text
           >
-          <text x="480" y="16" text-anchor="end" class="if-axis"
-            >ANY SHARED CLIENT</text
+          <text x="484" y="14" text-anchor="end" class="if-axis"
+            >Shared clients</text
           >
 
-          <!-- Shared specification datum plane (not a middlebox) -->
-          <line x1="245" y1="26" x2="245" y2="232" class="if-spec-datum"></line>
+          <!-- Shared spec contract rail (not a runtime proxy) -->
+          <line x1="245" y1="24" x2="245" y2="218" class="if-spec-datum"></line>
 
-          <!-- Left: 3 AEP APIs sharing one uniform interface tab -->
+          <!-- Connectors from APIs to spec line -->
+          <line x1="198" y1="55" x2="245" y2="55" class="if-conn"></line>
+          <line x1="198" y1="123" x2="245" y2="123" class="if-conn"></line>
+          <line x1="198" y1="191" x2="245" y2="191" class="if-conn"></line>
+
+          <!-- Connectors from spec line to clients -->
+          <line x1="245" y1="48" x2="288" y2="48" class="if-conn"></line>
+          <line x1="245" y1="98" x2="288" y2="98" class="if-conn"></line>
+          <line x1="245" y1="148" x2="288" y2="148" class="if-conn"></line>
+          <line x1="245" y1="198" x2="288" y2="198" class="if-conn"></line>
+
+          <!-- Left: 3 AEP APIs -->
           <a
             href="#panel-linters"
             class="aep-iface-node aep-iface-api"
             data-tab="linters"
           >
-            <path
-              d="M 10 34 L 206 34 L 206 50 L 220 50 L 220 74 L 206 74 L 206 90 L 10 90 Z"
-              class="if-aep-api"></path>
-            <text x="24" y="58" class="if-aep-title">Billing API</text>
-            <text x="24" y="76" class="if-aep-sub">OpenAPI · linted</text>
+            <rect
+              x="6"
+              y="28"
+              width="192"
+              height="54"
+              rx="5"
+              class="if-aep-api"></rect>
+            <text x="20" y="51" class="if-aep-title">Billing API</text>
+            <text x="20" y="69" class="if-aep-sub">OpenAPI · linted</text>
           </a>
 
           <a
@@ -175,11 +207,15 @@ const spectralCopy = `extends:
             class="aep-iface-node aep-iface-api"
             data-tab="linters"
           >
-            <path
-              d="M 10 104 L 206 104 L 206 120 L 220 120 L 220 144 L 206 144 L 206 160 L 10 160 Z"
-              class="if-aep-api"></path>
-            <text x="24" y="128" class="if-aep-title">Catalog API</text>
-            <text x="24" y="146" class="if-aep-sub">Protobuf · linted</text>
+            <rect
+              x="6"
+              y="96"
+              width="192"
+              height="54"
+              rx="5"
+              class="if-aep-api"></rect>
+            <text x="20" y="119" class="if-aep-title">Catalog API</text>
+            <text x="20" y="137" class="if-aep-sub">Protobuf · linted</text>
           </a>
 
           <a
@@ -187,25 +223,31 @@ const spectralCopy = `extends:
             class="aep-iface-node aep-iface-api"
             data-tab="aepbase"
           >
-            <path
-              d="M 10 174 L 206 174 L 206 190 L 220 190 L 220 214 L 206 214 L 206 230 L 10 230 Z"
-              class="if-aep-api"></path>
-            <text x="24" y="198" class="if-aep-title">Users API</text>
-            <text x="24" y="216" class="if-aep-sub">OpenAPI · aepbase</text>
+            <rect
+              x="6"
+              y="164"
+              width="192"
+              height="54"
+              rx="5"
+              class="if-aep-api"></rect>
+            <text x="20" y="187" class="if-aep-title">Users API</text>
+            <text x="20" y="205" class="if-aep-sub">OpenAPI · aepbase</text>
           </a>
 
-          <!-- Right: 4 Shared Clients sharing the exact same matching receptor -->
+          <!-- Right: 4 Shared Clients -->
           <a
             href="#panel-terraform"
             class="aep-iface-node aep-iface-client is-selected"
             data-tab="terraform"
           >
-            <path
-              d="M 270 34 L 480 34 L 480 76 L 270 76 L 270 65 L 282 65 L 282 45 L 270 45 Z"
-              class="if-aep-client"></path>
-            <circle cx="296" cy="55" r="4.5" style="fill: var(--aep-line-iac);"
-            ></circle>
-            <text x="310" y="59" class="if-client-label"
+            <rect
+              x="288"
+              y="28"
+              width="196"
+              height="40"
+              rx="5"
+              class="if-aep-client"></rect>
+            <text x="302" y="52" class="if-client-label"
               >terraform-provider-aep</text
             >
           </a>
@@ -215,12 +257,14 @@ const spectralCopy = `extends:
             class="aep-iface-node aep-iface-client"
             data-tab="explorer"
           >
-            <path
-              d="M 270 86 L 480 86 L 480 128 L 270 128 L 270 117 L 282 117 L 282 97 L 270 97 Z"
-              class="if-aep-client"></path>
-            <circle cx="296" cy="107" r="4.5" style="fill: var(--aep-line-dev);"
-            ></circle>
-            <text x="310" y="111" class="if-client-label">aep-explorer</text>
+            <rect
+              x="288"
+              y="78"
+              width="196"
+              height="40"
+              rx="5"
+              class="if-aep-client"></rect>
+            <text x="302" y="102" class="if-client-label">aep-explorer</text>
           </a>
 
           <a
@@ -228,12 +272,14 @@ const spectralCopy = `extends:
             class="aep-iface-node aep-iface-client"
             data-tab="aepcli"
           >
-            <path
-              d="M 270 138 L 480 138 L 480 180 L 270 180 L 270 169 L 282 169 L 282 149 L 270 149 Z"
-              class="if-aep-client"></path>
-            <circle cx="296" cy="159" r="4.5" style="fill: var(--aep-line-dev);"
-            ></circle>
-            <text x="310" y="163" class="if-client-label">aepcli</text>
+            <rect
+              x="288"
+              y="128"
+              width="196"
+              height="40"
+              rx="5"
+              class="if-aep-client"></rect>
+            <text x="302" y="152" class="if-client-label">aepcli</text>
           </a>
 
           <a
@@ -241,18 +287,19 @@ const spectralCopy = `extends:
             class="aep-iface-node aep-iface-client"
             data-tab="mcp"
           >
-            <path
-              d="M 270 190 L 480 190 L 480 232 L 270 232 L 270 221 L 282 221 L 282 201 L 270 201 Z"
-              class="if-aep-client"></path>
-            <circle cx="296" cy="211" r="4.5" style="fill: var(--aep-line-ai);"
-            ></circle>
-            <text x="310" y="215" class="if-client-label">aep-mcp-server</text>
+            <rect
+              x="288"
+              y="178"
+              width="196"
+              height="40"
+              rx="5"
+              class="if-aep-client"></rect>
+            <text x="302" y="202" class="if-client-label">aep-mcp-server</text>
           </a>
         </svg>
         <p class="aep-compare-caption">
-          <strong>Like USB-C for APIs.</strong> There is no proxy or runtime layer:
-          both sides conform to the same open spec, so any client connects directly
-          to any API.
+          Select any tool above or below to inspect how it connects directly to
+          an AEP-compliant OpenAPI or Protobuf definition.
         </p>
       </div>
     </div>
@@ -273,8 +320,6 @@ const spectralCopy = `extends:
           aria-controls="panel-terraform"
           data-tab="terraform"
         >
-          <span class="aep-line-dot" style="background: var(--aep-line-iac);"
-          ></span>
           Terraform
         </button>
         <button
@@ -286,8 +331,6 @@ const spectralCopy = `extends:
           aria-controls="panel-explorer"
           data-tab="explorer"
         >
-          <span class="aep-line-dot" style="background: var(--aep-line-dev);"
-          ></span>
           AEP Explorer
         </button>
         <button
@@ -299,8 +342,6 @@ const spectralCopy = `extends:
           aria-controls="panel-aepcli"
           data-tab="aepcli"
         >
-          <span class="aep-line-dot" style="background: var(--aep-line-dev);"
-          ></span>
           aepcli
         </button>
         <button
@@ -312,8 +353,6 @@ const spectralCopy = `extends:
           aria-controls="panel-mcp"
           data-tab="mcp"
         >
-          <span class="aep-line-dot" style="background: var(--aep-line-ai);"
-          ></span>
           MCP &amp; llms.txt
         </button>
         <button
@@ -325,8 +364,6 @@ const spectralCopy = `extends:
           aria-controls="panel-aepbase"
           data-tab="aepbase"
         >
-          <span class="aep-line-dot" style="background: var(--aep-line-build);"
-          ></span>
           aepbase
         </button>
         <button
@@ -338,8 +375,6 @@ const spectralCopy = `extends:
           aria-controls="panel-linters"
           data-tab="linters"
         >
-          <span class="aep-line-dot" style="background: var(--aep-line-build);"
-          ></span>
           Linters &amp; Codegen
         </button>
       </div>
@@ -504,11 +539,10 @@ const spectralCopy = `extends:
         <div class="aep-panel-copy">
           <h3>MCP Server &amp; llms.txt</h3>
           <p>
-            Generates MCP <strong>resources</strong> for reading and listing,
-            plus MCP <strong>tools</strong> for creating, updating, and deleting
-            objects directly from OpenAPI. Pair with
-            <a href="/llms.txt"><code>aep.dev/llms.txt</code></a> so coding
-            agents write compliant APIs from the start.
+            Generates MCP resources for reading and listing, plus MCP tools for
+            creating, updating, and deleting objects directly from OpenAPI. Pair
+            with <a href="/llms.txt"><code>aep.dev/llms.txt</code></a> so coding
+            agents reference the spec directly.
           </p>
           <a
             class="aep-ext-link"
@@ -718,7 +752,7 @@ const spectralCopy = `extends:
     border-top: 1px solid var(--aep-border);
     border-bottom: 1px solid var(--aep-border);
     color: var(--aep-ink);
-    padding: 2.25rem 0 2.75rem;
+    padding: 2.5rem 0 3rem;
   }
 
   .aep-wrap {
@@ -730,10 +764,10 @@ const spectralCopy = `extends:
   .aep-eco-head {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
-    gap: 1rem;
+    align-items: flex-end;
+    gap: 1.5rem;
     flex-wrap: wrap;
-    margin-bottom: 1rem;
+    margin-bottom: 1.35rem;
   }
 
   .aep-eco-head h2 {
@@ -742,89 +776,63 @@ const spectralCopy = `extends:
     font-weight: 700;
     letter-spacing: -0.025em;
     color: var(--aep-ink);
+    margin: 0 0 0.4rem;
+  }
+
+  .aep-eco-sub {
+    font-size: 0.92rem;
+    line-height: 1.58;
+    color: var(--aep-ink-2);
+    max-width: 660px;
     margin: 0;
   }
 
   .aep-eco-head a {
     font-size: 0.85rem;
     font-weight: 600;
-    color: var(--aep-orange);
+    color: var(--aep-accent);
     text-decoration: none;
-  }
-
-  :global([data-theme="dark"]) .aep-eco-head a {
-    color: var(--aep-gold);
+    white-space: nowrap;
   }
 
   .aep-eco-head a:hover {
     text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
-  /* Shared Standard Interface Comparison Card */
+  /* Architecture comparison card */
   .aep-compare-card {
     display: grid;
     grid-template-columns: 1fr 1fr;
     background: var(--aep-surface);
     border: 1px solid var(--aep-border);
-    border-radius: 6px;
+    border-radius: 8px;
     overflow: hidden;
-    margin-bottom: 1.6rem;
-  }
-
-  :global([data-theme="dark"]) .aep-compare-card {
-    background: var(--aep-code-bg);
+    margin-bottom: 1.75rem;
   }
 
   .aep-compare-col {
-    padding: 1.5rem 1.75rem 1.4rem;
+    padding: 1.4rem 1.65rem 1.35rem;
     display: flex;
     flex-direction: column;
   }
 
   .aep-compare-left {
-    background: #faf9f5;
+    background: var(--aep-surface-muted);
     border-right: 1px solid var(--aep-border);
   }
 
-  :global([data-theme="dark"]) .aep-compare-left {
-    background: #1a1a18;
-  }
-
-  .aep-compare-kicker {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-    margin-bottom: 0.95rem;
-  }
-
-  .aep-compare-kicker h3 {
+  .aep-compare-col h3 {
     font-family: var(--aep-font-display);
-    font-size: 1rem;
-    font-weight: 700;
+    font-size: 0.95rem;
+    font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--aep-ink);
-    margin: 0;
+    margin: 0 0 0.85rem;
   }
 
-  .aep-compare-left .aep-compare-kicker h3 {
+  .aep-compare-left h3 {
     color: var(--aep-ink-2);
-  }
-
-  .aep-compare-meta {
-    font-family: var(--sl-font-mono);
-    font-size: 0.71rem;
-    font-weight: 600;
-    color: var(--aep-ink-3);
-  }
-
-  .aep-compare-meta-accent {
-    color: var(--aep-orange);
-  }
-
-  :global([data-theme="dark"]) .aep-compare-meta-accent {
-    color: var(--aep-gold);
   }
 
   .aep-iface-svg {
@@ -834,62 +842,48 @@ const spectralCopy = `extends:
   }
 
   .if-axis {
-    font-family: var(--sl-font-mono);
-    font-size: 10px;
+    font-family: var(--sl-font);
+    font-size: 11px;
+    font-weight: 500;
     fill: var(--aep-ink-3);
-    letter-spacing: 0.06em;
   }
 
   .if-spec-label {
     font-family: var(--sl-font-mono);
-    font-size: 10px;
-    font-weight: 700;
-    fill: var(--aep-orange);
-    letter-spacing: 0.06em;
-  }
-
-  :global([data-theme="dark"]) .if-spec-label {
-    fill: var(--aep-gold);
+    font-size: 11px;
+    font-weight: 600;
+    fill: var(--aep-accent);
   }
 
   .if-spec-datum {
-    stroke: var(--aep-orange);
-    stroke-width: 2;
+    stroke: var(--aep-accent);
+    stroke-width: 1.75;
     stroke-dasharray: 4 4;
   }
 
-  /* Left side (Ad-hoc) SVG styles */
-  .if-adhoc-api {
-    fill: #ffffff;
-    stroke: #c8c5bb;
-    stroke-width: 1.5;
+  .if-conn {
+    stroke: var(--aep-border-strong);
+    stroke-width: 1.25;
   }
 
-  :global([data-theme="dark"]) .if-adhoc-api {
-    fill: #22221f;
-    stroke: #3c3b36;
+  /* Left side (Ad-hoc) SVG styles */
+  .if-adhoc-box {
+    fill: var(--aep-surface);
+    stroke: var(--aep-border);
+    stroke-width: 1.25;
   }
 
   .if-adhoc-client {
-    fill: #f1efe8;
-    stroke: #c8c5bb;
-    stroke-width: 1.5;
+    fill: var(--aep-band);
+    stroke: var(--aep-border);
+    stroke-width: 1.25;
     stroke-dasharray: 4 3;
   }
 
-  :global([data-theme="dark"]) .if-adhoc-client {
-    fill: #171715;
-    stroke: #383732;
-  }
-
-  .if-adhoc-gap {
-    stroke: #c8c5bb;
-    stroke-width: 1.5;
+  .if-adhoc-line {
+    stroke: var(--aep-border-strong);
+    stroke-width: 1.25;
     stroke-dasharray: 3 4;
-  }
-
-  :global([data-theme="dark"]) .if-adhoc-gap {
-    stroke: #44433d;
   }
 
   .if-adhoc-title {
@@ -908,7 +902,7 @@ const spectralCopy = `extends:
 
   .if-adhoc-sub {
     font-family: var(--sl-font-mono);
-    font-size: 10px;
+    font-size: 10.5px;
     fill: var(--aep-ink-3);
   }
 
@@ -919,95 +913,73 @@ const spectralCopy = `extends:
   }
 
   .if-aep-api {
-    fill: var(--aep-hub-bg);
-    stroke: var(--aep-hub-stroke);
-    stroke-width: 1.5;
-    transition: stroke 0.15s ease;
-  }
-
-  :global([data-theme="dark"]) .if-aep-api {
-    fill: #252522;
-    stroke: #3d3c37;
+    fill: var(--aep-band);
+    stroke: var(--aep-border-strong);
+    stroke-width: 1.25;
+    transition:
+      stroke 0.15s ease,
+      fill 0.15s ease;
   }
 
   .aep-iface-api:hover .if-aep-api,
   .aep-iface-api:focus-visible .if-aep-api,
   .aep-iface-api.is-selected .if-aep-api {
-    stroke: var(--aep-orange);
-    stroke-width: 2;
+    fill: var(--aep-accent-soft);
+    stroke: var(--aep-accent);
+    stroke-width: 1.5;
   }
 
   .if-aep-title {
     font-family: var(--sl-font-mono);
     font-size: 12px;
-    font-weight: 700;
-    fill: #ffffff;
+    font-weight: 600;
+    fill: var(--aep-ink);
   }
 
   .if-aep-sub {
     font-family: var(--sl-font-mono);
-    font-size: 10px;
-    fill: var(--aep-gold);
+    font-size: 10.5px;
+    fill: var(--aep-ink-2);
   }
 
   .if-aep-client {
-    fill: #faf9f6;
-    stroke: #c8c5bb;
-    stroke-width: 1.5;
+    fill: var(--aep-surface);
+    stroke: var(--aep-border);
+    stroke-width: 1.25;
     transition:
       fill 0.15s ease,
       stroke 0.15s ease;
   }
 
-  :global([data-theme="dark"]) .if-aep-client {
-    fill: #1f1f1c;
-    stroke: #383732;
-  }
-
   .if-client-label {
     font-family: var(--sl-font-mono);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     fill: var(--aep-ink);
     transition: fill 0.15s ease;
   }
 
   .aep-iface-client:hover .if-aep-client,
   .aep-iface-client:focus-visible .if-aep-client {
-    stroke: var(--aep-orange);
+    stroke: var(--aep-accent);
   }
 
   .aep-iface-client.is-selected .if-aep-client {
-    fill: #fff7f4;
-    stroke: var(--aep-orange);
-    stroke-width: 1.75;
-  }
-
-  :global([data-theme="dark"]) .aep-iface-client.is-selected .if-aep-client {
-    fill: #291e1a;
-    stroke: var(--aep-orange);
+    fill: var(--aep-accent-soft);
+    stroke: var(--aep-accent);
+    stroke-width: 1.5;
   }
 
   .aep-iface-client.is-selected .if-client-label,
   .aep-iface-client:hover .if-client-label {
-    fill: var(--aep-orange);
-  }
-
-  :global([data-theme="dark"]) .aep-iface-client.is-selected .if-client-label,
-  :global([data-theme="dark"]) .aep-iface-client:hover .if-client-label {
-    fill: var(--aep-gold);
+    fill: var(--aep-accent);
   }
 
   .aep-compare-caption {
-    margin: 0.9rem 0 0;
-    font-size: 0.84rem;
+    margin: 0.85rem 0 0;
+    font-size: 0.83rem;
     line-height: 1.52;
     color: var(--aep-ink-2);
-  }
-
-  .aep-compare-caption strong {
-    color: var(--aep-ink);
-    font-weight: 600;
   }
 
   /* Single Tabbed Tooling Inspector */
@@ -1015,14 +987,13 @@ const spectralCopy = `extends:
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem;
-    border-bottom: 1px solid var(--aep-border-strong);
+    border-bottom: 1px solid var(--aep-border);
     margin-bottom: 1.5rem;
   }
 
   .aep-tab {
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
     background: transparent;
     border: none;
     border-bottom: 2px solid transparent;
@@ -1030,7 +1001,7 @@ const spectralCopy = `extends:
     padding: 0.6rem 0.95rem;
     font-family: var(--sl-font);
     font-size: 0.86rem;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--aep-ink-2);
     cursor: pointer;
     transition:
@@ -1043,28 +1014,17 @@ const spectralCopy = `extends:
   }
 
   .aep-tab[aria-selected="true"] {
-    color: var(--aep-ink);
-    border-bottom-color: var(--aep-orange);
-  }
-
-  :global([data-theme="dark"]) .aep-tab[aria-selected="true"] {
-    border-bottom-color: var(--aep-gold);
-  }
-
-  .aep-line-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    display: inline-block;
+    color: var(--aep-accent);
+    font-weight: 600;
+    border-bottom-color: var(--aep-accent);
   }
 
   .aep-panel-grid {
     display: grid;
     grid-template-columns: 0.78fr 1.22fr;
-    gap: 2.75rem;
+    gap: 2.5rem;
     align-items: start;
-    min-height: 295px;
+    min-height: 290px;
   }
 
   .aep-panel-grid[hidden] {
@@ -1078,11 +1038,11 @@ const spectralCopy = `extends:
 
   .aep-panel-copy h3 {
     font-family: var(--aep-font-display);
-    font-size: 1.3rem;
+    font-size: 1.25rem;
     font-weight: 700;
     letter-spacing: -0.025em;
     color: var(--aep-ink);
-    margin: 0 0 0.625rem;
+    margin: 0 0 0.6rem;
   }
 
   .aep-panel-copy p {
@@ -1093,23 +1053,19 @@ const spectralCopy = `extends:
   }
 
   .aep-panel-copy p a {
-    color: inherit;
+    color: var(--aep-accent);
     text-decoration: underline;
     text-underline-offset: 3px;
   }
 
   .aep-panel-copy p code {
     font-family: var(--sl-font-mono);
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     background: var(--aep-surface);
-    padding: 0.06rem 0.22rem;
-    border-radius: 3px;
+    border: 1px solid var(--aep-border);
+    padding: 0.05rem 0.3rem;
+    border-radius: 4px;
     color: var(--aep-ink);
-  }
-
-  :global([data-theme="dark"]) .aep-panel-copy p code {
-    background: var(--aep-code-bg);
-    color: var(--aep-gold);
   }
 
   .aep-inline-links {
@@ -1121,33 +1077,23 @@ const spectralCopy = `extends:
   .aep-ext-link {
     display: inline-block;
     font-family: var(--sl-font-mono);
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--aep-ink);
-    text-decoration: underline;
-    text-decoration-color: var(--aep-border-strong);
-    text-underline-offset: 3px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--aep-accent);
+    text-decoration: none;
   }
 
   .aep-ext-link:hover {
-    color: var(--aep-orange);
-    text-decoration-color: currentColor;
-  }
-
-  :global([data-theme="dark"]) .aep-ext-link:hover {
-    color: var(--aep-gold);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .aep-artifact {
     background: var(--aep-code-bg);
     border: 1px solid var(--aep-border);
-    border-radius: 6px;
+    border-radius: 8px;
     overflow: hidden;
     min-width: 0;
-  }
-
-  :global([data-theme="light"]) .aep-artifact {
-    border-color: #282826;
   }
 
   .aep-artifact-bar {
@@ -1155,20 +1101,20 @@ const spectralCopy = `extends:
     align-items: center;
     justify-content: space-between;
     padding: 0.48rem 0.9rem;
-    background: #222220;
-    border-bottom: 1px solid #30302c;
+    background: var(--aep-code-bar);
+    border-bottom: 1px solid var(--aep-border);
     font-family: var(--sl-font-mono);
-    font-size: 0.7rem;
-    color: #9e9c94;
+    font-size: 0.72rem;
+    color: var(--aep-ink-2);
   }
 
   .aep-copy-btn {
-    background: transparent;
-    border: 1px solid #3f3e39;
+    background: var(--aep-surface);
+    border: 1px solid var(--aep-border);
     border-radius: 4px;
-    color: #d6d4cc;
+    color: var(--aep-ink-2);
     font-family: var(--sl-font-mono);
-    font-size: 0.68rem;
+    font-size: 0.7rem;
     font-weight: 500;
     padding: 0.16rem 0.55rem;
     cursor: pointer;
@@ -1178,46 +1124,46 @@ const spectralCopy = `extends:
   }
 
   .aep-copy-btn:hover {
-    border-color: var(--aep-gold);
-    color: #ffffff;
+    border-color: var(--aep-accent);
+    color: var(--aep-accent);
   }
 
   pre.aep-code {
-    color: #eeede8;
+    color: var(--aep-ink);
     padding: 1rem 1.15rem;
     font-family: var(--sl-font-mono);
-    font-size: 0.77rem;
+    font-size: 0.78rem;
     line-height: 1.62;
     overflow-x: auto;
     margin: 0;
   }
 
   .ck {
-    color: #93c5fd;
+    color: var(--aep-code-kw);
   }
   .cs {
-    color: #86efac;
+    color: var(--aep-code-str);
   }
   .cg {
-    color: #e3d08e;
+    color: var(--aep-code-ref);
   }
   .cd {
-    color: #8c8a82;
+    color: var(--aep-code-dim);
   }
 
   .aep-browser-frame {
     display: block;
-    border: 1px solid var(--aep-border-strong);
-    border-radius: 6px;
+    border: 1px solid var(--aep-border);
+    border-radius: 8px;
     overflow: hidden;
-    background: #ffffff;
+    background: var(--aep-surface);
     text-decoration: none;
     transition: border-color 0.15s ease;
     min-width: 0;
   }
 
   .aep-browser-frame:hover {
-    border-color: var(--aep-orange);
+    border-color: var(--aep-accent);
   }
 
   .aep-browser-bar {
@@ -1225,32 +1171,25 @@ const spectralCopy = `extends:
     align-items: center;
     justify-content: space-between;
     padding: 0.48rem 0.9rem;
-    background: #f4f4f5;
-    border-bottom: 1px solid #e4e4e7;
+    background: var(--aep-code-bar);
+    border-bottom: 1px solid var(--aep-border);
     font-family: var(--sl-font-mono);
-    font-size: 0.71rem;
-    color: #52525b;
-  }
-
-  :global([data-theme="dark"]) .aep-browser-bar {
-    background: #222220;
-    border-bottom-color: #30302c;
-    color: #b5b2a7;
+    font-size: 0.72rem;
+    color: var(--aep-ink-2);
   }
 
   .aep-browser-cta {
-    color: var(--aep-orange);
+    color: var(--aep-accent);
     font-weight: 600;
-  }
-
-  :global([data-theme="dark"]) .aep-browser-cta {
-    color: var(--aep-gold);
   }
 
   .aep-browser-frame img {
     display: block;
     width: 100%;
     height: auto;
+    max-height: 270px;
+    object-fit: cover;
+    object-position: top left;
   }
 
   @media (max-width: 960px) {
@@ -1278,7 +1217,7 @@ const spectralCopy = `extends:
     }
 
     .aep-compare-col {
-      padding: 1.25rem 1.25rem 1.15rem;
+      padding: 1.2rem 1.2rem 1.1rem;
     }
   }
 </style>

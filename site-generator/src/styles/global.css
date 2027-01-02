@@ -47,82 +47,82 @@
   }
 }
 
-/* Subtle site-wide typography & warm industrial accent palette */
+/* Protocol Paper theme: Geist + Geist Mono + crisp neutral/cobalt palette */
 :root {
-  --sl-font: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
-  --sl-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --aep-font-display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
+  --sl-font: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sl-font-mono:
+    "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  --aep-font-display:
+    "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
-  /* Starlight Dark Mode tokens (warm matte graphite + signal orange/ochre) */
-  --sl-color-bg: #151514;
-  --sl-color-bg-nav: #1b1b19;
-  --sl-color-bg-sidebar: #181816;
-  --sl-color-hairline-light: #2b2a26;
-  --sl-color-hairline-shade: #252420;
-  --sl-color-accent-low: #3a1c13;
-  --sl-color-accent: #eb582f;
-  --sl-color-accent-high: #f6c49f;
+  /* Starlight Dark Mode tokens (crisp neutral carbon + cobalt blue) */
+  --sl-color-bg: #0d1117;
+  --sl-color-bg-nav: #0d1117;
+  --sl-color-bg-sidebar: #131820;
+  --sl-color-hairline-light: #242c37;
+  --sl-color-hairline-shade: #1d242e;
+  --sl-color-accent-low: #172554;
+  --sl-color-accent: #60a5fa;
+  --sl-color-accent-high: #bfdbfe;
 
   /* Homepage semantic tokens (dark) */
-  --aep-bg: #151514;
-  --aep-band: #1b1b19;
-  --aep-surface: #20201d;
-  --aep-code-bg: #10100f;
-  --aep-ink: #f3f2ec;
-  --aep-ink-2: #b5b2a7;
-  --aep-ink-3: #838076;
-  --aep-border: #32312d;
-  --aep-border-strong: #47453f;
-  --aep-orange: #eb582f;
-  --aep-orange-ink: #151514;
-  --aep-gold: #e3d08e;
-  --aep-line-build: #34d399;
-  --aep-line-iac: #f25c30;
-  --aep-line-ai: #e3d08e;
-  --aep-line-dev: #60a5fa;
-  --aep-line-planned: #6e6c64;
-  --aep-node-fill: #10100f;
-  --aep-node-stroke: #f3f2ec;
-  --aep-hub-bg: #22221f;
-  --aep-hub-stroke: #f3f2ec;
+  --aep-bg: #0d1117;
+  --aep-band: #131922;
+  --aep-surface: #161b22;
+  --aep-surface-muted: #11161d;
+  --aep-code-bg: #161b22;
+  --aep-code-bar: #1c222b;
+  --aep-ink: #e6edf3;
+  --aep-ink-2: #9da7b3;
+  --aep-ink-3: #7d8590;
+  --aep-border: #2b3440;
+  --aep-border-strong: #3d4856;
+  --aep-accent: #60a5fa;
+  --aep-accent-hover: #93c5fd;
+  --aep-accent-ink: #0b1220;
+  --aep-accent-soft: #172554;
+  --aep-accent-border: #3b82f6;
+  --aep-code-kw: #79c0ff;
+  --aep-code-str: #7ee787;
+  --aep-code-ref: #d2a8ff;
+  --aep-code-dim: #7d8590;
 }
 
 :root[data-theme="light"] {
-  /* Starlight Light Mode tokens (warm stone/putty + Braun signal orange) */
-  --sl-color-bg: #f5f4f0;
+  /* Starlight Light Mode tokens (crisp white paper + cobalt blue) */
+  --sl-color-bg: #ffffff;
   --sl-color-bg-nav: #ffffff;
-  --sl-color-bg-sidebar: #efeee8;
-  --sl-color-hairline-light: #e2dfd7;
-  --sl-color-hairline-shade: #d5d2c8;
-  --sl-color-accent-low: #fae4dc;
-  --sl-color-accent: #d9441e;
-  --sl-color-accent-high: #9e2d10;
+  --sl-color-bg-sidebar: #f6f8fa;
+  --sl-color-hairline-light: #e2e8f0;
+  --sl-color-hairline-shade: #d8dee4;
+  --sl-color-accent-low: #eff6ff;
+  --sl-color-accent: #1d4ed8;
+  --sl-color-accent-high: #1e3a8a;
 
   /* Homepage semantic tokens (light) */
-  --aep-bg: #f5f4f0;
-  --aep-band: #eceae3;
+  --aep-bg: #ffffff;
+  --aep-band: #f6f8fa;
   --aep-surface: #ffffff;
-  --aep-code-bg: #181817;
-  --aep-ink: #161615;
-  --aep-ink-2: #4a4944;
-  --aep-ink-3: #76746c;
-  --aep-border: #d5d2c8;
-  --aep-border-strong: #b8b4a8;
-  --aep-orange: #d9441e;
-  --aep-orange-ink: #ffffff;
-  --aep-gold: #e3d08e;
-  --aep-line-build: #227d4c;
-  --aep-line-iac: #d93829;
-  --aep-line-ai: #6f42c1;
-  --aep-line-dev: #1a5fb4;
-  --aep-line-planned: #8a887e;
-  --aep-node-fill: #ffffff;
-  --aep-node-stroke: #161615;
-  --aep-hub-bg: #161615;
-  --aep-hub-stroke: #161615;
+  --aep-surface-muted: #f8fafc;
+  --aep-code-bg: #f6f8fa;
+  --aep-code-bar: #eef2f6;
+  --aep-ink: #0f172a;
+  --aep-ink-2: #475569;
+  --aep-ink-3: #64748b;
+  --aep-border: #d8dee4;
+  --aep-border-strong: #b8c2cc;
+  --aep-accent: #1d4ed8;
+  --aep-accent-hover: #1e40af;
+  --aep-accent-ink: #ffffff;
+  --aep-accent-soft: #eff6ff;
+  --aep-accent-border: #93c5fd;
+  --aep-code-kw: #1d4ed8;
+  --aep-code-str: #0f766e;
+  --aep-code-ref: #6d28d9;
+  --aep-code-dim: #64748b;
 }
 
-/* Display font subtly applied to Starlight page headings */
+/* Display font applied to Starlight page headings */
 .sl-markdown-content h1,
 .sl-markdown-content h2,
 .content-panel h1#_top {
