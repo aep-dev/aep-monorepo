@@ -26,6 +26,9 @@ export default defineConfig({
     astroAepTabs(),
     starlight({
       title: "AEP",
+      logo: {
+        src: "./src/assets/aep.svg",
+      },
       customCss: ["./src/styles/global.css"],
       // Sidebar navigation is rendered directly from the docs collection by
       // src/components/overrides/Sidebar.astro.
