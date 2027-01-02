@@ -23,11 +23,13 @@ function formatDate(date: Date): string {
           </a>
         </li>
         <li>
-          <span>Created:</span> {formatDate(props.data.created)}
+          <span>Created:</span>{" "}
+          {formatDate(props.data.created)}
         </li>
         {props.data.updated && (
           <li>
-            <span>Updated:</span> {formatDate(props.data.updated)}
+            <span>Updated:</span>{" "}
+            {formatDate(props.data.updated)}
           </li>
         )}
         <li>
