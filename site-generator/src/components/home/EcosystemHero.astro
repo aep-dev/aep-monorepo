@@ -23,33 +23,9 @@ import aepLogo from "../../assets/aep.svg";
       </div>
     </div>
 
-    <aside class="aep-edition-card" aria-label="Current AEP edition">
-      <div class="aep-edition-top">
-        <img src={aepLogo.src} alt="AEP mascot" width="56" height="56" />
-        <div>
-          <div class="aep-edition-name">aep-2026</div>
-          <div class="aep-edition-sub">Current edition</div>
-        </div>
-      </div>
-      <dl class="aep-edition-meta">
-        <div>
-          <dt>Protocols</dt>
-          <dd>OpenAPI 3.1 &amp; Protobuf</dd>
-        </div>
-        <div>
-          <dt>Compatibility</dt>
-          <dd>
-            6-year window (<a href="/300">AEP-300</a>)
-          </dd>
-        </div>
-      </dl>
-      <div class="aep-edition-links">
-        <a href="/blog/aep-2026-release/">Release notes →</a>
-        <a href="https://ui.aep.dev" target="_blank" rel="noopener noreferrer">
-          AEP Explorer ↗
-        </a>
-      </div>
-    </aside>
+    <div class="aep-hero-mark">
+      <img src={aepLogo.src} alt="AEP mascot" width="144" height="144" />
+    </div>
   </div>
 </section>
 
@@ -68,7 +44,7 @@ import aepLogo from "../../assets/aep.svg";
 
   .aep-hero-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 3rem;
     align-items: center;
   }
@@ -87,7 +63,7 @@ import aepLogo from "../../assets/aep.svg";
     font-size: 1.04rem;
     line-height: 1.62;
     color: var(--aep-ink-2);
-    max-width: 620px;
+    max-width: 640px;
     margin: 0 0 1.65rem;
   }
 
@@ -134,117 +110,35 @@ import aepLogo from "../../assets/aep.svg";
     color: var(--aep-accent);
   }
 
-  .aep-edition-card {
-    background: var(--aep-band);
-    border: 1px solid var(--aep-border);
-    border-radius: 8px;
-    padding: 1.25rem 1.35rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  .aep-edition-top {
+  .aep-hero-mark {
     display: flex;
     align-items: center;
-    gap: 0.9rem;
+    justify-content: center;
+    padding-right: 0.5rem;
   }
 
-  .aep-edition-top img {
+  .aep-hero-mark img {
     display: block;
-    width: 56px;
-    height: 56px;
-    flex-shrink: 0;
+    width: 144px;
+    height: 144px;
   }
 
-  .aep-edition-name {
-    font-family: var(--sl-font-mono);
-    font-size: 1rem;
-    font-weight: 700;
-    color: var(--aep-ink);
-    line-height: 1.2;
-  }
-
-  .aep-edition-sub {
-    font-size: 0.8rem;
-    color: var(--aep-ink-3);
-    margin-top: 0.15rem;
-  }
-
-  .aep-edition-meta {
-    margin: 0;
-    padding: 0.85rem 0;
-    border-top: 1px solid var(--aep-border);
-    border-bottom: 1px solid var(--aep-border);
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-    font-size: 0.82rem;
-  }
-
-  .aep-edition-meta > div {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.75rem;
-  }
-
-  .aep-edition-meta dt {
-    color: var(--aep-ink-3);
-    margin: 0;
-  }
-
-  .aep-edition-meta dd {
-    color: var(--aep-ink);
-    font-weight: 500;
-    margin: 0;
-    text-align: right;
-  }
-
-  .aep-edition-meta dd a {
-    color: var(--aep-accent);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    white-space: nowrap;
-  }
-
-  .aep-edition-links {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    font-size: 0.82rem;
-    font-weight: 500;
-  }
-
-  .aep-edition-links a {
-    color: var(--aep-accent);
-    text-decoration: none;
-  }
-
-  .aep-edition-links a:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  @media (max-width: 900px) {
+  @media (max-width: 820px) {
     .aep-hero {
       padding: 2.5rem 0 2.25rem;
     }
 
-    .aep-hero-grid {
-      grid-template-columns: 1fr;
-      gap: 1.75rem;
-    }
-
-    .aep-edition-card {
-      max-width: 420px;
-    }
-  }
-
-  @media (max-width: 820px) {
     .aep-wrap {
       padding: 0 1.25rem;
+    }
+
+    .aep-hero-grid {
+      grid-template-columns: 1fr;
+      gap: 1.5rem;
+    }
+
+    .aep-hero-mark {
+      display: none;
     }
   }
 </style>
