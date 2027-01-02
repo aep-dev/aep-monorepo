@@ -2,7 +2,7 @@
 ---
 
 <section class="aep-why not-content" aria-labelledby="why-aep-heading">
-  <div class="aep-wrap">
+  <div class="aep-wrap aep-why-split">
     <div class="aep-why-head">
       <h2 id="why-aep-heading">Why teams adopt AEP</h2>
       <p>
@@ -12,8 +12,8 @@
       </p>
     </div>
 
-    <div class="aep-why-grid">
-      <div class="aep-why-col">
+    <div class="aep-why-list">
+      <div class="aep-why-item">
         <h3>REST and gRPC together</h3>
         <p>
           HTTP+JSON (OpenAPI) and gRPC (Protobuf) receive parallel guidance,
@@ -21,7 +21,7 @@
         </p>
       </div>
 
-      <div class="aep-why-col">
+      <div class="aep-why-item">
         <h3>Core spec with local extensions</h3>
         <p>
           Adopt the shared core standard and layer organization-specific rules
@@ -29,7 +29,7 @@
         </p>
       </div>
 
-      <div class="aep-why-col">
+      <div class="aep-why-item">
         <h3>Six-year edition support</h3>
         <p>
           Under <a href="/300">AEP-300</a>, editions ship every two years and
@@ -53,9 +53,11 @@
     padding: 0 2rem;
   }
 
-  .aep-why-head {
-    margin-bottom: 1.5rem;
-    max-width: 660px;
+  .aep-why-split {
+    display: grid;
+    grid-template-columns: 0.82fr 1.18fr;
+    gap: 3rem;
+    align-items: start;
   }
 
   .aep-why-head h2 {
@@ -64,57 +66,49 @@
     font-weight: 700;
     letter-spacing: -0.025em;
     color: var(--aep-ink);
-    margin: 0 0 0.45rem;
+    margin: 0 0 0.65rem;
   }
 
   .aep-why-head p {
     font-size: 0.93rem;
     color: var(--aep-ink-2);
-    line-height: 1.6;
+    line-height: 1.62;
     margin: 0;
   }
 
-  .aep-why-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    border: 1px solid var(--aep-border);
-    border-radius: 8px;
-    overflow: hidden;
-    background: var(--aep-surface);
+  .aep-why-list {
+    border-top: 1px solid var(--aep-border);
   }
 
-  .aep-why-col {
-    padding: 1.35rem 1.5rem;
+  .aep-why-item {
+    padding: 1.15rem 0;
+    border-bottom: 1px solid var(--aep-border);
   }
 
-  .aep-why-col + .aep-why-col {
-    border-left: 1px solid var(--aep-border);
-  }
-
-  .aep-why-col h3 {
+  .aep-why-item h3 {
     font-family: var(--aep-font-display);
     font-size: 1rem;
     font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--aep-ink);
-    margin: 0 0 0.45rem;
+    margin: 0 0 0.35rem;
   }
 
-  .aep-why-col p {
-    font-size: 0.88rem;
+  .aep-why-item p {
+    font-size: 0.9rem;
     color: var(--aep-ink-2);
     line-height: 1.58;
     margin: 0;
   }
 
-  .aep-why-col a {
+  .aep-why-item a {
     color: var(--aep-accent);
     font-weight: 500;
     text-decoration: underline;
     text-underline-offset: 2px;
   }
 
-  .aep-why-col a:hover {
+  .aep-why-item a:hover {
     color: var(--aep-accent-hover);
   }
 
@@ -123,13 +117,9 @@
       padding: 0 1.25rem;
     }
 
-    .aep-why-grid {
+    .aep-why-split {
       grid-template-columns: 1fr;
-    }
-
-    .aep-why-col + .aep-why-col {
-      border-left: none;
-      border-top: 1px solid var(--aep-border);
+      gap: 1.75rem;
     }
   }
 </style>

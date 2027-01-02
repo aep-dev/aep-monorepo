@@ -31,10 +31,23 @@ npx @modelcontextprotocol/inspector \\
   --openapi-url="http://localhost:8081/openapi.json"`;
 
 const aepbaseCopy = `go install github.com/aep-dev/aep-monorepo/aepbase@latest
-aepbase -openapi ./bookstore.yaml -in-memory`;
 
-const spectralCopy = `extends:
-  - '@aep_dev/aep-openapi-linter'`;
+# Boot a stateful SQLite server directly from an OpenAPI spec
+aepbase -openapi ./bookstore.yaml -in-memory
+
+# Create and list resources against the running server
+curl -X POST http://localhost:8081/publishers \\
+  -H "Content-Type: application/json" \\
+  -d '{"id": "chilton", "description": "Chilton Book Company"}'
+curl http://localhost:8081/publishers`;
+
+const spectralCopy = `# .spectral.yaml (OpenAPI compliance in CI and VS Code)
+extends:
+  - '@aep_dev/aep-openapi-linter'
+
+# Protobuf / gRPC linter
+# go install github.com/aep-dev/aep-monorepo/api-linter/cmd/api-linter@latest
+# api-linter --config aep.yaml ./proto/...`;
 ---
 
 <section
@@ -48,260 +61,179 @@ const spectralCopy = `extends:
           One standard interface across every tool
         </h2>
         <p class="aep-eco-sub">
-          There is no proxy or runtime layer. Both servers and clients conform
-          to the same OpenAPI or Protobuf conventions so any tool works directly
-          against any AEP service.
+          There is no proxy or runtime layer. Services and clients conform to
+          the same OpenAPI or Protobuf rules so every tool connects directly to
+          any compliant API.
         </p>
       </div>
       <a href="/tooling-and-ecosystem">Full tooling guide →</a>
     </div>
 
-    <!-- Architecture comparison -->
-    <div class="aep-compare-card">
-      <div class="aep-compare-col aep-compare-left">
-        <h3>Ad-hoc APIs</h3>
-        <svg
-          class="aep-iface-svg"
-          viewBox="0 0 490 226"
-          width="100%"
-          xmlns="http://www.w3.org/2000/svg"
-          role="img"
-          aria-label="Without a shared standard, each API defines custom pagination and method paths, requiring bespoke clients per service"
+    <!-- Single focused interactive architecture map -->
+    <div class="aep-arch-card">
+      <svg
+        class="aep-iface-svg"
+        viewBox="0 0 920 208"
+        width="100%"
+        xmlns="http://www.w3.org/2000/svg"
+        role="img"
+        aria-label="AEP-compliant OpenAPI, Protobuf, and aepbase services connect directly across the aep-2026 specification contract to shared clients: terraform-provider-aep, aep-explorer, aepcli, and aep-mcp-server"
+      >
+        <text x="12" y="16" class="if-axis">Services &amp; conformance</text>
+        <text x="460" y="16" text-anchor="middle" class="if-spec-label"
+          >aep-2026 spec contract</text
         >
-          <text x="6" y="14" class="if-axis">Services</text>
-          <text x="484" y="14" text-anchor="end" class="if-axis"
-            >Custom clients</text
-          >
-
-          <!-- Row 1 -->
-          <rect
-            x="6"
-            y="28"
-            width="192"
-            height="54"
-            rx="5"
-            class="if-adhoc-box"></rect>
-          <text x="20" y="51" class="if-adhoc-title">Billing API</text>
-          <text x="20" y="69" class="if-adhoc-sub">?page=2 · /createInvoice</text
-          >
-          <line x1="204" y1="55" x2="286" y2="55" class="if-adhoc-line"></line>
-          <rect
-            x="292"
-            y="28"
-            width="192"
-            height="54"
-            rx="5"
-            class="if-adhoc-client"></rect>
-          <text x="306" y="51" class="if-adhoc-ctitle"
-            >Billing CLI &amp; provider</text
-          >
-          <text x="306" y="69" class="if-adhoc-sub">Maintained per service</text>
-
-          <!-- Row 2 -->
-          <rect
-            x="6"
-            y="96"
-            width="192"
-            height="54"
-            rx="5"
-            class="if-adhoc-box"></rect>
-          <text x="20" y="119" class="if-adhoc-title">Catalog API</text>
-          <text x="20" y="137" class="if-adhoc-sub">?cursor= · /update_item</text
-          >
-          <line x1="204" y1="123" x2="286" y2="123" class="if-adhoc-line"></line>
-          <rect
-            x="292"
-            y="96"
-            width="192"
-            height="54"
-            rx="5"
-            class="if-adhoc-client"></rect>
-          <text x="306" y="119" class="if-adhoc-ctitle"
-            >Catalog CLI &amp; scripts</text
-          >
-          <text x="306" y="137" class="if-adhoc-sub">Maintained per service</text>
-
-          <!-- Row 3 -->
-          <rect
-            x="6"
-            y="164"
-            width="192"
-            height="54"
-            rx="5"
-            class="if-adhoc-box"></rect>
-          <text x="20" y="187" class="if-adhoc-title">Users API</text>
-          <text x="20" y="205" class="if-adhoc-sub">POST /doAction · custom</text
-          >
-          <line x1="204" y1="191" x2="286" y2="191" class="if-adhoc-line"></line>
-          <rect
-            x="292"
-            y="164"
-            width="192"
-            height="54"
-            rx="5"
-            class="if-adhoc-client"></rect>
-          <text x="306" y="187" class="if-adhoc-ctitle"
-            >Raw Swagger / curl</text
-          >
-          <text x="306" y="205" class="if-adhoc-sub"
-            >No shared UI or Terraform</text
-          >
-        </svg>
-        <p class="aep-compare-caption">
-          Each service invents its own conventions, so every client has to be
-          written and maintained separately.
-        </p>
-      </div>
-
-      <div class="aep-compare-col aep-compare-right">
-        <h3>AEP-compliant APIs</h3>
-        <svg
-          class="aep-iface-svg"
-          viewBox="0 0 490 226"
-          width="100%"
-          xmlns="http://www.w3.org/2000/svg"
-          role="img"
-          aria-label="With AEP-2026, any compliant API connects directly to any shared client such as terraform-provider-aep, aep-explorer, aepcli, or aep-mcp-server"
+        <text x="908" y="16" text-anchor="end" class="if-axis"
+          >Shared clients</text
         >
-          <text x="6" y="14" class="if-axis">Any AEP API</text>
-          <text x="245" y="14" text-anchor="middle" class="if-spec-label"
-            >aep-2026</text
+
+        <!-- Center specification contract line -->
+        <line x1="460" y1="26" x2="460" y2="198" class="if-spec-datum"></line>
+
+        <!-- Connectors: services to contract -->
+        <line x1="364" y1="56" x2="460" y2="56" class="if-conn"></line>
+        <line x1="364" y1="112" x2="460" y2="112" class="if-conn"></line>
+        <line x1="364" y1="168" x2="460" y2="168" class="if-conn"></line>
+
+        <!-- Connectors: contract to shared clients -->
+        <line x1="460" y1="48" x2="556" y2="48" class="if-conn"></line>
+        <line x1="460" y1="92" x2="556" y2="92" class="if-conn"></line>
+        <line x1="460" y1="136" x2="556" y2="136" class="if-conn"></line>
+        <line x1="460" y1="180" x2="556" y2="180" class="if-conn"></line>
+
+        <!-- Left column: APIs & server-side tooling -->
+        <a
+          href="#panel-linters"
+          class="aep-iface-node aep-iface-api"
+          data-tab="linters"
+        >
+          <rect
+            x="12"
+            y="32"
+            width="352"
+            height="48"
+            rx="6"
+            class="if-aep-box"></rect>
+          <text x="28" y="53" class="if-node-title">REST / OpenAPI APIs</text>
+          <text x="28" y="69" class="if-node-sub"
+            >Checked with aep-openapi-linter</text
           >
-          <text x="484" y="14" text-anchor="end" class="if-axis"
-            >Shared clients</text
+          <text x="348" y="60" text-anchor="end" class="if-node-cue">→</text>
+        </a>
+
+        <a
+          href="#panel-linters"
+          class="aep-iface-node aep-iface-api"
+          data-tab="linters"
+        >
+          <rect
+            x="12"
+            y="88"
+            width="352"
+            height="48"
+            rx="6"
+            class="if-aep-box"></rect>
+          <text x="28" y="109" class="if-node-title">gRPC / Protobuf APIs</text>
+          <text x="28" y="125" class="if-node-sub"
+            >Checked with api-linter &amp; aepc</text
           >
+          <text x="348" y="116" text-anchor="end" class="if-node-cue">→</text>
+        </a>
 
-          <!-- Shared spec contract rail (not a runtime proxy) -->
-          <line x1="245" y1="24" x2="245" y2="218" class="if-spec-datum"></line>
-
-          <!-- Connectors from APIs to spec line -->
-          <line x1="198" y1="55" x2="245" y2="55" class="if-conn"></line>
-          <line x1="198" y1="123" x2="245" y2="123" class="if-conn"></line>
-          <line x1="198" y1="191" x2="245" y2="191" class="if-conn"></line>
-
-          <!-- Connectors from spec line to clients -->
-          <line x1="245" y1="48" x2="288" y2="48" class="if-conn"></line>
-          <line x1="245" y1="98" x2="288" y2="98" class="if-conn"></line>
-          <line x1="245" y1="148" x2="288" y2="148" class="if-conn"></line>
-          <line x1="245" y1="198" x2="288" y2="198" class="if-conn"></line>
-
-          <!-- Left: 3 AEP APIs -->
-          <a
-            href="#panel-linters"
-            class="aep-iface-node aep-iface-api"
-            data-tab="linters"
+        <a
+          href="#panel-aepbase"
+          class="aep-iface-node aep-iface-api"
+          data-tab="aepbase"
+        >
+          <rect
+            x="12"
+            y="144"
+            width="352"
+            height="48"
+            rx="6"
+            class="if-aep-box"></rect>
+          <text x="28" y="165" class="if-node-title">aepbase</text>
+          <text x="28" y="181" class="if-node-sub"
+            >SQLite-backed server from OpenAPI</text
           >
-            <rect
-              x="6"
-              y="28"
-              width="192"
-              height="54"
-              rx="5"
-              class="if-aep-api"></rect>
-            <text x="20" y="51" class="if-aep-title">Billing API</text>
-            <text x="20" y="69" class="if-aep-sub">OpenAPI · linted</text>
-          </a>
+          <text x="348" y="172" text-anchor="end" class="if-node-cue">→</text>
+        </a>
 
-          <a
-            href="#panel-linters"
-            class="aep-iface-node aep-iface-api"
-            data-tab="linters"
+        <!-- Right column: Shared clients -->
+        <a
+          href="#panel-terraform"
+          class="aep-iface-node aep-iface-client is-selected"
+          data-tab="terraform"
+        >
+          <rect
+            x="556"
+            y="30"
+            width="352"
+            height="36"
+            rx="6"
+            class="if-aep-box"></rect>
+          <text x="572" y="52" class="if-client-label"
+            >terraform-provider-aep</text
           >
-            <rect
-              x="6"
-              y="96"
-              width="192"
-              height="54"
-              rx="5"
-              class="if-aep-api"></rect>
-            <text x="20" y="119" class="if-aep-title">Catalog API</text>
-            <text x="20" y="137" class="if-aep-sub">Protobuf · linted</text>
-          </a>
+          <text x="892" y="52" text-anchor="end" class="if-client-role"
+            >Infrastructure</text
+          >
+        </a>
 
-          <a
-            href="#panel-aepbase"
-            class="aep-iface-node aep-iface-api"
-            data-tab="aepbase"
+        <a
+          href="#panel-explorer"
+          class="aep-iface-node aep-iface-client"
+          data-tab="explorer"
+        >
+          <rect
+            x="556"
+            y="74"
+            width="352"
+            height="36"
+            rx="6"
+            class="if-aep-box"></rect>
+          <text x="572" y="96" class="if-client-label">aep-explorer</text>
+          <text x="892" y="96" text-anchor="end" class="if-client-role"
+            >Web UI</text
           >
-            <rect
-              x="6"
-              y="164"
-              width="192"
-              height="54"
-              rx="5"
-              class="if-aep-api"></rect>
-            <text x="20" y="187" class="if-aep-title">Users API</text>
-            <text x="20" y="205" class="if-aep-sub">OpenAPI · aepbase</text>
-          </a>
+        </a>
 
-          <!-- Right: 4 Shared Clients -->
-          <a
-            href="#panel-terraform"
-            class="aep-iface-node aep-iface-client is-selected"
-            data-tab="terraform"
+        <a
+          href="#panel-aepcli"
+          class="aep-iface-node aep-iface-client"
+          data-tab="aepcli"
+        >
+          <rect
+            x="556"
+            y="118"
+            width="352"
+            height="36"
+            rx="6"
+            class="if-aep-box"></rect>
+          <text x="572" y="140" class="if-client-label">aepcli</text>
+          <text x="892" y="140" text-anchor="end" class="if-client-role"
+            >Dynamic CLI</text
           >
-            <rect
-              x="288"
-              y="28"
-              width="196"
-              height="40"
-              rx="5"
-              class="if-aep-client"></rect>
-            <text x="302" y="52" class="if-client-label"
-              >terraform-provider-aep</text
-            >
-          </a>
+        </a>
 
-          <a
-            href="#panel-explorer"
-            class="aep-iface-node aep-iface-client"
-            data-tab="explorer"
+        <a
+          href="#panel-mcp"
+          class="aep-iface-node aep-iface-client"
+          data-tab="mcp"
+        >
+          <rect
+            x="556"
+            y="162"
+            width="352"
+            height="36"
+            rx="6"
+            class="if-aep-box"></rect>
+          <text x="572" y="184" class="if-client-label">aep-mcp-server</text>
+          <text x="892" y="184" text-anchor="end" class="if-client-role"
+            >MCP &amp; llms.txt</text
           >
-            <rect
-              x="288"
-              y="78"
-              width="196"
-              height="40"
-              rx="5"
-              class="if-aep-client"></rect>
-            <text x="302" y="102" class="if-client-label">aep-explorer</text>
-          </a>
-
-          <a
-            href="#panel-aepcli"
-            class="aep-iface-node aep-iface-client"
-            data-tab="aepcli"
-          >
-            <rect
-              x="288"
-              y="128"
-              width="196"
-              height="40"
-              rx="5"
-              class="if-aep-client"></rect>
-            <text x="302" y="152" class="if-client-label">aepcli</text>
-          </a>
-
-          <a
-            href="#panel-mcp"
-            class="aep-iface-node aep-iface-client"
-            data-tab="mcp"
-          >
-            <rect
-              x="288"
-              y="178"
-              width="196"
-              height="40"
-              rx="5"
-              class="if-aep-client"></rect>
-            <text x="302" y="202" class="if-client-label">aep-mcp-server</text>
-          </a>
-        </svg>
-        <p class="aep-compare-caption">
-          Select any tool above or below to inspect how it connects directly to
-          an AEP-compliant OpenAPI or Protobuf definition.
-        </p>
-      </div>
+        </a>
+      </svg>
     </div>
 
     <!-- Single Tabbed Tooling Inspector -->
@@ -396,6 +328,16 @@ const spectralCopy = `extends:
             >) and collection data sources. Embed it as a Go library if you want
             to ship a branded provider.
           </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Input</dt>
+              <dd>OpenAPI 3.x document</dd>
+            </div>
+            <div>
+              <dt>Distribution</dt>
+              <dd>Terraform Registry &amp; Go module</dd>
+            </div>
+          </dl>
           <a
             class="aep-ext-link"
             href="https://github.com/aep-dev/terraform-provider-aep"
@@ -451,6 +393,16 @@ const spectralCopy = `extends:
             OpenAPI spec to browse collections, filter objects, and create or
             update resources without building raw HTTP requests by hand.
           </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Input</dt>
+              <dd>OpenAPI URL or file</dd>
+            </div>
+            <div>
+              <dt>Hosted at</dt>
+              <dd>ui.aep.dev (or self-hosted)</dd>
+            </div>
+          </dl>
           <a
             class="aep-ext-link"
             href="https://ui.aep.dev"
@@ -496,6 +448,16 @@ const spectralCopy = `extends:
             of baking them into a binary. Point it at any compliant service,
             such as Roblox’s Cloud v2 API, and run commands right away.
           </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Input</dt>
+              <dd>OpenAPI 3.x + auth headers</dd>
+            </div>
+            <div>
+              <dt>Runtime</dt>
+              <dd>Single Go binary</dd>
+            </div>
+          </dl>
           <a
             class="aep-ext-link"
             href="https://github.com/aep-dev/aepcli"
@@ -544,6 +506,16 @@ const spectralCopy = `extends:
             with <a href="/llms.txt"><code>aep.dev/llms.txt</code></a> so coding
             agents reference the spec directly.
           </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Input</dt>
+              <dd>OpenAPI 3.x URL</dd>
+            </div>
+            <div>
+              <dt>Spec index</dt>
+              <dd><a href="/llms.txt">aep.dev/llms.txt</a></dd>
+            </div>
+          </dl>
           <a
             class="aep-ext-link"
             href="https://github.com/aep-dev/aep-mcp-server"
@@ -592,6 +564,16 @@ const spectralCopy = `extends:
             CRUD, nested resources, custom methods, and CORS pre-configured for
             <code>ui.aep.dev</code>.
           </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Storage</dt>
+              <dd>SQLite (file or in-memory)</dd>
+            </div>
+            <div>
+              <dt>Runtime</dt>
+              <dd>Go binary</dd>
+            </div>
+          </dl>
           <a
             class="aep-ext-link"
             href="https://github.com/aep-dev/aep-monorepo/tree/main/aepbase"
@@ -612,9 +594,16 @@ const spectralCopy = `extends:
             >
           </div>
           <pre
-            class="aep-code"><span class="cd"># Boot a stateful SQLite backend straight from OpenAPI</span>
-<span class="cg">$</span> go install github.com/aep-dev/aep-monorepo/aepbase@latest
-<span class="cg">$</span> aepbase -openapi ./bookstore.yaml -in-memory</pre>
+            class="aep-code"><span class="cg">$</span> go install github.com/aep-dev/aep-monorepo/aepbase@latest
+
+<span class="cd"># Boot a stateful SQLite server directly from an OpenAPI spec</span>
+<span class="cg">$</span> aepbase -openapi ./bookstore.yaml -in-memory
+
+<span class="cd"># Create and list resources against the running server</span>
+<span class="cg">$</span> curl -X POST http://localhost:8081/publishers \
+  -H <span class="cs">"Content-Type: application/json"</span> \
+  -d <span class="cs">'&#123;"id": "chilton", "description": "Chilton Book Company"&#125;'</span>
+<span class="cg">$</span> curl http://localhost:8081/publishers</pre>
         </div>
       </div>
 
@@ -638,6 +627,16 @@ const spectralCopy = `extends:
             (Protobuf), generate RPCs from resource YAML with <code>aepc</code>,
             or author OpenAPI schemas in TypeSpec.
           </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>OpenAPI</dt>
+              <dd>Spectral ruleset + TypeSpec</dd>
+            </div>
+            <div>
+              <dt>Protobuf</dt>
+              <dd>api-linter + aepc codegen</dd>
+            </div>
+          </dl>
           <div class="aep-inline-links">
             <a class="aep-ext-link" href="/tooling/openapi-linter"
               >OpenAPI linter →</a
@@ -653,22 +652,22 @@ const spectralCopy = `extends:
         </div>
         <div class="aep-artifact">
           <div class="aep-artifact-bar">
-            <span>.spectral.yaml</span>
+            <span>.spectral.yaml &amp; CLI</span>
             <button
               type="button"
               class="aep-copy-btn"
               data-copy={spectralCopy}
-              aria-label="Copy Spectral config">Copy</button
+              aria-label="Copy linter config">Copy</button
             >
           </div>
           <pre
-            class="aep-code"><span class="cd"># OpenAPI compliance in CI and VS Code</span>
+            class="aep-code"><span class="cd"># .spectral.yaml (OpenAPI compliance in CI and VS Code)</span>
 <span class="ck">extends</span>:
   - <span class="cs">'@aep_dev/aep-openapi-linter'</span>
 
-<span class="cd"># Protobuf / gRPC linter and RPC codegen</span>
-<span class="cd"># github.com/aep-dev/aep-monorepo/api-linter</span>
-<span class="cd"># github.com/aep-dev/aep-monorepo/aepc</span></pre>
+<span class="cd"># Protobuf / gRPC linter</span>
+<span class="cg">$</span> go install github.com/aep-dev/aep-monorepo/api-linter/cmd/api-linter@latest
+<span class="cg">$</span> api-linter --config aep.yaml ./proto/...</pre>
         </div>
       </div>
     </div>
@@ -800,39 +799,13 @@ const spectralCopy = `extends:
     text-underline-offset: 3px;
   }
 
-  /* Architecture comparison card */
-  .aep-compare-card {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+  /* Single focused architecture map */
+  .aep-arch-card {
     background: var(--aep-surface);
     border: 1px solid var(--aep-border);
     border-radius: 8px;
-    overflow: hidden;
-    margin-bottom: 1.75rem;
-  }
-
-  .aep-compare-col {
-    padding: 1.4rem 1.65rem 1.35rem;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .aep-compare-left {
-    background: var(--aep-surface-muted);
-    border-right: 1px solid var(--aep-border);
-  }
-
-  .aep-compare-col h3 {
-    font-family: var(--aep-font-display);
-    font-size: 0.95rem;
-    font-weight: 600;
-    letter-spacing: -0.015em;
-    color: var(--aep-ink);
-    margin: 0 0 0.85rem;
-  }
-
-  .aep-compare-left h3 {
-    color: var(--aep-ink-2);
+    padding: 1.25rem 1.5rem 1.15rem;
+    margin-bottom: 1.65rem;
   }
 
   .aep-iface-svg {
@@ -843,14 +816,14 @@ const spectralCopy = `extends:
 
   .if-axis {
     font-family: var(--sl-font);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 500;
     fill: var(--aep-ink-3);
   }
 
   .if-spec-label {
     font-family: var(--sl-font-mono);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
     fill: var(--aep-accent);
   }
@@ -866,121 +839,77 @@ const spectralCopy = `extends:
     stroke-width: 1.25;
   }
 
-  /* Left side (Ad-hoc) SVG styles */
-  .if-adhoc-box {
-    fill: var(--aep-surface);
-    stroke: var(--aep-border);
-    stroke-width: 1.25;
-  }
-
-  .if-adhoc-client {
-    fill: var(--aep-band);
-    stroke: var(--aep-border);
-    stroke-width: 1.25;
-    stroke-dasharray: 4 3;
-  }
-
-  .if-adhoc-line {
-    stroke: var(--aep-border-strong);
-    stroke-width: 1.25;
-    stroke-dasharray: 3 4;
-  }
-
-  .if-adhoc-title {
-    font-family: var(--sl-font-mono);
-    font-size: 12px;
-    font-weight: 600;
-    fill: var(--aep-ink-2);
-  }
-
-  .if-adhoc-ctitle {
-    font-family: var(--sl-font);
-    font-size: 12px;
-    font-weight: 600;
-    fill: var(--aep-ink-2);
-  }
-
-  .if-adhoc-sub {
-    font-family: var(--sl-font-mono);
-    font-size: 10.5px;
-    fill: var(--aep-ink-2);
-    opacity: 0.85;
-  }
-
-  /* Right side (AEP Standard) interactive SVG styles */
   .aep-iface-node {
     cursor: pointer;
     text-decoration: none;
   }
 
-  .if-aep-api {
+  .if-aep-box {
     fill: var(--aep-band);
-    stroke: var(--aep-border-strong);
+    stroke: var(--aep-border);
     stroke-width: 1.25;
     transition:
       stroke 0.15s ease,
       fill 0.15s ease;
   }
 
-  .aep-iface-api:hover .if-aep-api,
-  .aep-iface-api:focus-visible .if-aep-api,
-  .aep-iface-api.is-selected .if-aep-api {
+  .aep-iface-client .if-aep-box {
+    fill: var(--aep-surface);
+  }
+
+  .aep-iface-node:hover .if-aep-box,
+  .aep-iface-node:focus-visible .if-aep-box {
+    stroke: var(--aep-accent);
+  }
+
+  .aep-iface-node.is-selected .if-aep-box {
     fill: var(--aep-accent-soft);
     stroke: var(--aep-accent);
     stroke-width: 1.5;
   }
 
-  .if-aep-title {
-    font-family: var(--sl-font-mono);
-    font-size: 12px;
-    font-weight: 600;
-    fill: var(--aep-ink);
-  }
-
-  .if-aep-sub {
-    font-family: var(--sl-font-mono);
-    font-size: 10.5px;
-    fill: var(--aep-ink-2);
-  }
-
-  .if-aep-client {
-    fill: var(--aep-surface);
-    stroke: var(--aep-border);
-    stroke-width: 1.25;
-    transition:
-      fill 0.15s ease,
-      stroke 0.15s ease;
-  }
-
-  .if-client-label {
-    font-family: var(--sl-font-mono);
-    font-size: 12px;
+  .if-node-title {
+    font-family: var(--sl-font);
+    font-size: 13px;
     font-weight: 600;
     fill: var(--aep-ink);
     transition: fill 0.15s ease;
   }
 
-  .aep-iface-client:hover .if-aep-client,
-  .aep-iface-client:focus-visible .if-aep-client {
-    stroke: var(--aep-accent);
+  .if-node-sub {
+    font-family: var(--sl-font-mono);
+    font-size: 11px;
+    fill: var(--aep-ink-2);
   }
 
-  .aep-iface-client.is-selected .if-aep-client {
-    fill: var(--aep-accent-soft);
-    stroke: var(--aep-accent);
-    stroke-width: 1.5;
+  .if-node-cue {
+    font-family: var(--sl-font-mono);
+    font-size: 12px;
+    fill: var(--aep-ink-3);
+    transition: fill 0.15s ease;
   }
 
-  .aep-iface-client.is-selected .if-client-label,
-  .aep-iface-client:hover .if-client-label {
+  .if-client-label {
+    font-family: var(--sl-font-mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    fill: var(--aep-ink);
+    transition: fill 0.15s ease;
+  }
+
+  .if-client-role {
+    font-family: var(--sl-font);
+    font-size: 11.5px;
+    fill: var(--aep-ink-3);
+  }
+
+  .aep-iface-node.is-selected .if-node-title,
+  .aep-iface-node:hover .if-node-title,
+  .aep-iface-node.is-selected .if-client-label,
+  .aep-iface-node:hover .if-client-label,
+  .aep-iface-node.is-selected .if-node-cue,
+  .aep-iface-node:hover .if-node-cue {
     fill: var(--aep-accent);
-  }
-
-  .aep-compare-caption {
-    margin: 0.85rem 0 0;
-    font-size: 0.83rem;
-    line-height: 1.52;
-    color: var(--aep-ink-2);
   }
 
   /* Single Tabbed Tooling Inspector */
@@ -1022,10 +951,10 @@ const spectralCopy = `extends:
 
   .aep-panel-grid {
     display: grid;
-    grid-template-columns: 0.78fr 1.22fr;
+    grid-template-columns: 0.82fr 1.18fr;
     gap: 2.5rem;
     align-items: start;
-    min-height: 290px;
+    min-height: 295px;
   }
 
   .aep-panel-grid[hidden] {
@@ -1050,7 +979,7 @@ const spectralCopy = `extends:
     font-size: 0.92rem;
     color: var(--aep-ink-2);
     line-height: 1.62;
-    margin: 0 0 1rem;
+    margin: 0 0 1.1rem;
   }
 
   .aep-panel-copy p a {
@@ -1067,6 +996,42 @@ const spectralCopy = `extends:
     padding: 0.04rem 0.2rem;
     border-radius: 4px;
     color: var(--aep-ink);
+  }
+
+  .aep-tool-meta {
+    margin: 0 0 1.1rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--aep-border);
+    border-bottom: 1px solid var(--aep-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    font-size: 0.82rem;
+  }
+
+  .aep-tool-meta > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+  }
+
+  .aep-tool-meta dt {
+    color: var(--aep-ink-3);
+    margin: 0;
+  }
+
+  .aep-tool-meta dd {
+    color: var(--aep-ink);
+    font-weight: 500;
+    margin: 0;
+    text-align: right;
+  }
+
+  .aep-tool-meta dd a {
+    color: var(--aep-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   .aep-inline-links {
@@ -1188,20 +1153,11 @@ const spectralCopy = `extends:
     display: block;
     width: 100%;
     height: auto;
-    max-height: 270px;
-    object-fit: cover;
-    object-position: top left;
   }
 
-  @media (max-width: 960px) {
-    .aep-compare-card {
-      grid-template-columns: 1fr;
-    }
-
-    .aep-compare-left {
-      border-right: none;
-      border-bottom: 1px solid var(--aep-border);
-    }
+  /* Adapt the monochrome light screenshot cleanly for Dark Mode */
+  :global([data-theme="dark"]) .aep-browser-frame img {
+    filter: invert(0.92) hue-rotate(180deg) brightness(0.95);
   }
 
   @media (max-width: 900px) {
@@ -1217,8 +1173,13 @@ const spectralCopy = `extends:
       padding: 0 1.25rem;
     }
 
-    .aep-compare-col {
-      padding: 1.2rem 1.2rem 1.1rem;
+    .aep-arch-card {
+      padding: 1rem;
+      overflow-x: auto;
+    }
+
+    .aep-iface-svg {
+      min-width: 640px;
     }
   }
 </style>
