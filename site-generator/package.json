@@ -14,13 +14,13 @@
   },
   "dependencies": {
     "@astrojs/check": "^0.9.4",
-    "@astrojs/starlight": "^0.34.0",
+    "@astrojs/starlight": "^0.43.4",
     "@astrojs/starlight-tailwind": "^4.0.1",
     "@tailwindcss/vite": "^4.1.4",
-    "astro": "^5.7.3",
+    "astro": "^7.5.8",
     "js-yaml": "^4.3.3",
     "mermaid": "^13.0.0",
-    "starlight-blog": "^0.24.0",
+    "starlight-blog": "^0.31.2",
     "tailwindcss": "^4.1.4",
     "unist-util-visit": "^5.1.0"
   },
