@@ -1,0 +1,229 @@
+{
+  "timestamp": "2026-12-31T04:57:55.144302Z",
+  "harness": "agy",
+  "harness_version": "1.6.7",
+  "model": "default",
+  "scenario": "enterprise-catalog",
+  "trials_per_modality": 1,
+  "baseline_input_tokens": 17995,
+  "summaries": [
+    {
+      "modality": "rest",
+      "trials": 1,
+      "passed": 1,
+      "mean_accuracy": 100,
+      "median_total_tokens": 30710,
+      "median_input_tokens": 27499,
+      "median_cache_tokens": 61913,
+      "median_output_tokens": 3211,
+      "median_turns": 1,
+      "median_tool_calls": 3,
+      "median_http_calls": 7,
+      "median_http_errors": 0,
+      "median_duration_ms": 34090
+    },
+    {
+      "modality": "aepcli",
+      "trials": 1,
+      "passed": 1,
+      "mean_accuracy": 100,
+      "median_total_tokens": 39401,
+      "median_input_tokens": 36449,
+      "median_cache_tokens": 110234,
+      "median_output_tokens": 2952,
+      "median_turns": 1,
+      "median_tool_calls": 6,
+      "median_http_calls": 8,
+      "median_http_errors": 0,
+      "median_duration_ms": 49096
+    },
+    {
+      "modality": "aep-mcp",
+      "trials": 1,
+      "passed": 0,
+      "mean_accuracy": 90,
+      "median_total_tokens": 53213,
+      "median_input_tokens": 47326,
+      "median_cache_tokens": 204837,
+      "median_output_tokens": 5887,
+      "median_turns": 1,
+      "median_tool_calls": 17,
+      "median_http_calls": 11,
+      "median_http_errors": 4,
+      "median_duration_ms": 76355
+    }
+  ],
+  "results": [
+    {
+      "modality": "rest",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Completed the fulfillment workflow via the REST API:\n\n1. **Warehouses \u0026 low-stock inventory (`quantity \u003c 10`)**:\n   - `eu-west`: `sensor-mini` (`item-4`, quantity `7`)\n   - `us-east`: `widget-pro` (`item-1`, quantity `4`)\n2. **Pending order**: Found `ord-1001` (`status: \"pending\"`, SKU `widget-pro`, quantity `3`).\n3. **Created shipment**: `POST /orders/ord-1001/shipments?id=ship-1001` returned HTTP 200 (`orders/ord-1001/shipments/ship-1001`, `warehouse_id: \"us-east\"`, `tracking_code: \"TRK-9901\"`, `status: \"in_transit\"`).\n4. **Updated order**: `PATCH /orders/ord-1001` (`application/merge-patch+json`) returned HTTP 200 with `status: \"shipped\"`.\n\n```json\n{\n  \"low_stock_skus\": [\"sensor-mini\", \"widget-pro\"],\n  \"created_shipment_id\": \"ship-1001\",\n  \"updated_order_id\": \"ord-1001\",\n  \"updated_order_status\": \"shipped\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 27499,
+          "output_tokens": 3211,
+          "cache_read_tokens": 61913,
+          "total_tokens": 30710
+        },
+        "turns": 1,
+        "tool_calls": 3,
+        "duration_ns": 34090314833,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": true,
+        "score": 100,
+        "checks": [
+          {
+            "name": "state:shipment_created",
+            "weight": 25,
+            "passed": true,
+            "detail": "warehouse_id=\"us-east\" tracking_code=\"TRK-9901\" status=\"in_transit\""
+          },
+          {
+            "name": "state:order_shipped",
+            "weight": 25,
+            "passed": true,
+            "detail": "status=\"shipped\" item_sku=\"widget-pro\""
+          },
+          {
+            "name": "trace:fulfillment_workflow",
+            "weight": 20,
+            "passed": true,
+            "detail": "wh=1 inv=2 ord=2 shipPOST=1 ordPATCH=1"
+          },
+          {
+            "name": "trace:zero_http_errors",
+            "weight": 10,
+            "passed": true,
+            "detail": "http_errors=0 (want 0)"
+          },
+          {
+            "name": "output:fulfillment_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final fulfillment JSON summary matches expected values"
+          }
+        ],
+        "http_calls": 7,
+        "http_error_calls": 0
+      }
+    },
+    {
+      "modality": "aepcli",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Completed the fulfillment workflow using `aepcli`:\n\n1. **Warehouses \u0026 Low-Stock Inventory (`quantity \u003c 10`)**:\n   - `eu-west`: `item-4` (`sensor-mini`, quantity `7`)\n   - `us-east`: `item-1` (`widget-pro`, quantity `4`)\n2. **Pending Order**: Located `ord-1001` (`status: \"pending\"`, `item_sku: \"widget-pro\"`, `quantity: 3`, `customer_email: \"ops@acme.example\"`).\n3. **Shipment Created**: Created `orders/ord-1001/shipments/ship-1001` (`warehouse_id: \"us-east\"`, `tracking_code: \"TRK-9901\"`, `status: \"in_transit\"`).\n4. **Order Updated**: Updated `orders/ord-1001` to `status: \"shipped\"` and verified both resources.\n\n```json\n{\n  \"low_stock_skus\": [\"sensor-mini\", \"widget-pro\"],\n  \"created_shipment_id\": \"ship-1001\",\n  \"updated_order_id\": \"ord-1001\",\n  \"updated_order_status\": \"shipped\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 36449,
+          "output_tokens": 2952,
+          "cache_read_tokens": 110234,
+          "total_tokens": 39401
+        },
+        "turns": 1,
+        "tool_calls": 6,
+        "duration_ns": 49096150625,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": true,
+        "score": 100,
+        "checks": [
+          {
+            "name": "state:shipment_created",
+            "weight": 25,
+            "passed": true,
+            "detail": "warehouse_id=\"us-east\" tracking_code=\"TRK-9901\" status=\"in_transit\""
+          },
+          {
+            "name": "state:order_shipped",
+            "weight": 25,
+            "passed": true,
+            "detail": "status=\"shipped\" item_sku=\"widget-pro\""
+          },
+          {
+            "name": "trace:fulfillment_workflow",
+            "weight": 20,
+            "passed": true,
+            "detail": "wh=1 inv=2 ord=1 shipPOST=1 ordPATCH=1"
+          },
+          {
+            "name": "trace:zero_http_errors",
+            "weight": 10,
+            "passed": true,
+            "detail": "http_errors=0 (want 0)"
+          },
+          {
+            "name": "output:fulfillment_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final fulfillment JSON summary matches expected values"
+          }
+        ],
+        "http_calls": 8,
+        "http_error_calls": 0
+      }
+    },
+    {
+      "modality": "aep-mcp",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "The fulfillment workflow is complete:\n\n1. **Warehouses \u0026 Low-Stock Inventory (`quantity \u003c 10`)**\n   - `us-east` (`warehouses/us-east`): `widget-pro` (`item-1`, quantity `4`) is below 10; `cable-usbc` (`120`) and `dock-hub` (`45`) are above 10.\n   - `eu-west` (`warehouses/eu-west`): `sensor-mini` (`item-4`, quantity `7`) is below 10; `battery-pack` (`88`) and `adapter-eu` (`32`) are above 10.\n   - *(Note: `list-inventory-item` returned a server error `Cannot read properties of undefined (reading 'patternElems')`, so inventory collections were retrieved via `get-inventory-item` on `warehouses/us-east/inventory-items` and `warehouses/eu-west/inventory-items`.)*\n2. **Pending Order**: Found `orders/ord-1001` (`status: \"pending\"`, `item_sku: \"widget-pro\"`, `quantity: 3`).\n3. **Shipment Created**: `orders/ord-1001/shipments/ship-1001` (`warehouse_id: \"us-east\"`, `tracking_code: \"TRK-9901\"`, `status: \"in_transit\"`).\n4. **Order Updated**: Patched `orders/ord-1001` to `status: \"shipped\"`.\n\n```json\n{\n  \"low_stock_skus\": [\"sensor-mini\", \"widget-pro\"],\n  \"created_shipment_id\": \"ship-1001\",\n  \"updated_order_id\": \"ord-1001\",\n  \"updated_order_status\": \"shipped\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 47326,
+          "output_tokens": 5887,
+          "cache_read_tokens": 204837,
+          "total_tokens": 53213
+        },
+        "turns": 1,
+        "tool_calls": 17,
+        "duration_ns": 76355922292,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": false,
+        "score": 90,
+        "checks": [
+          {
+            "name": "state:shipment_created",
+            "weight": 25,
+            "passed": true,
+            "detail": "warehouse_id=\"us-east\" tracking_code=\"TRK-9901\" status=\"in_transit\""
+          },
+          {
+            "name": "state:order_shipped",
+            "weight": 25,
+            "passed": true,
+            "detail": "status=\"shipped\" item_sku=\"widget-pro\""
+          },
+          {
+            "name": "trace:fulfillment_workflow",
+            "weight": 20,
+            "passed": true,
+            "detail": "wh=1 inv=2 ord=1 shipPOST=1 ordPATCH=1"
+          },
+          {
+            "name": "trace:zero_http_errors",
+            "weight": 10,
+            "passed": false,
+            "detail": "http_errors=4 (want 0)"
+          },
+          {
+            "name": "output:fulfillment_summary",
+            "weight": 20,
+            "passed": true,
+            "detail": "final fulfillment JSON summary matches expected values"
+          }
+        ],
+        "http_calls": 11,
+        "http_error_calls": 4
+      }
+    }
+  ]
+}

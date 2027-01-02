@@ -56,9 +56,11 @@ type Scenario struct {
 // Registry returns all built-in eval scenarios keyed by name.
 func Registry() map[string]Scenario {
 	return map[string]Scenario{
-		"book-crud":        BookCRUD(),
-		"bookstore-nested": BookstoreNested(),
-		"bookstore-triage": BookstoreTriage(),
+		"book-crud":          BookCRUD(),
+		"bookstore-nested":   BookstoreNested(),
+		"bookstore-triage":   BookstoreTriage(),
+		"aep-assertions":     AEPAssertions(),
+		"enterprise-catalog": EnterpriseCatalog(),
 	}
 }
 

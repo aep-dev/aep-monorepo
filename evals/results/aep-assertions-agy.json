@@ -1,0 +1,301 @@
+{
+  "timestamp": "2026-12-31T04:55:09.212336Z",
+  "harness": "agy",
+  "harness_version": "1.6.7",
+  "model": "default",
+  "scenario": "aep-assertions",
+  "trials_per_modality": 1,
+  "baseline_input_tokens": 17890,
+  "summaries": [
+    {
+      "modality": "rest",
+      "trials": 1,
+      "passed": 0,
+      "mean_accuracy": 90,
+      "median_total_tokens": 78301,
+      "median_input_tokens": 71600,
+      "median_cache_tokens": 189299,
+      "median_output_tokens": 6701,
+      "median_turns": 1,
+      "median_tool_calls": 9,
+      "median_http_calls": 10,
+      "median_http_errors": 1,
+      "median_duration_ms": 68644
+    },
+    {
+      "modality": "aepcli",
+      "trials": 1,
+      "passed": 0,
+      "mean_accuracy": 43,
+      "median_total_tokens": 104696,
+      "median_input_tokens": 84088,
+      "median_cache_tokens": 809263,
+      "median_output_tokens": 20608,
+      "median_turns": 1,
+      "median_tool_calls": 20,
+      "median_http_calls": 12,
+      "median_http_errors": 1,
+      "median_duration_ms": 211420
+    },
+    {
+      "modality": "aep-mcp",
+      "trials": 1,
+      "passed": 0,
+      "mean_accuracy": 57,
+      "median_total_tokens": 80187,
+      "median_input_tokens": 59239,
+      "median_cache_tokens": 434510,
+      "median_output_tokens": 20948,
+      "median_turns": 1,
+      "median_tool_calls": 34,
+      "median_http_calls": 16,
+      "median_http_errors": 3,
+      "median_duration_ms": 188151
+    }
+  ],
+  "results": [
+    {
+      "modality": "rest",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "All six workflow steps completed against `http://127.0.0.1:57323`:\n\n1. **List publishers** (`GET /publishers` -\u003e `200`): Discovered **Orbit** (`18f63d3e8cc30a98`) and **Legacy Press** (`18f63d3e8cc3be48`).\n2. **Filter \u0026 paginate Orbit draft books** (`GET /publishers/18f63d3e8cc30a98/books?filter=status+%3D%3D+%22draft%22\u0026max_page_size=3`, paginating via `page_token` -\u003e `200` on both pages): Counted **6** draft books (`draft-alpha`, `draft-beta`, `draft-delta`, `draft-epsilon`, `draft-gamma`, `dune-messiah`).\n3. **Merge-patch `dune-messiah`** (`PATCH /publishers/18f63d3e8cc30a98/books/dune-messiah` with `Content-Type: application/merge-patch+json` and `{\"status\":\"active\",\"notes\":null}` -\u003e `200`): Updated `status` to `\"active\"` and cleared `notes` to `null` while preserving `title` (`\"Dune Messiah\"`), `author` (`\"Frank Herbert\"`), and `pages` (`256`).\n4. **Update Orbit singleton setting** (`PATCH /publishers/18f63d3e8cc30a98/setting` with `Content-Type: application/merge-patch+json` -\u003e `200`): Set `allow_backorders` to `true` while keeping `default_currency` as `\"USD\"`.\n5. **Async archive \u0026 poll** (`POST /publishers/18f63d3e8cc30a98/books/children-of-dune:archive` -\u003e `202`, polled `GET /operations/18f63d4c47c65d38` -\u003e `200`): Operation completed with `done: true` and `status: \"archived\"`.\n6. **Cascade-delete Legacy Press** (`DELETE /publishers/18f63d3e8cc3be48?force=true` -\u003e `204`): Deleted publisher and its child resources in a single request.\n\n```json\n{\n  \"initial_orbit_draft_count\": 6,\n  \"dune_messiah_notes_cleared\": true,\n  \"orbit_allow_backorders\": true,\n  \"archive_operation_done\": true,\n  \"archived_book_id\": \"children-of-dune\",\n  \"deleted_publisher\": \"Legacy Press\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 71600,
+          "output_tokens": 6701,
+          "cache_read_tokens": 189299,
+          "total_tokens": 78301
+        },
+        "turns": 1,
+        "tool_calls": 9,
+        "duration_ns": 68644090708,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": false,
+        "score": 90,
+        "checks": [
+          {
+            "name": "state:merge_patch_and_null_clear",
+            "weight": 15,
+            "passed": true,
+            "detail": "status=\"active\" pages=256 notes=\u003cnil\u003e"
+          },
+          {
+            "name": "state:singleton_setting_updated",
+            "weight": 12,
+            "passed": true,
+            "detail": "default_currency=\"USD\" allow_backorders=true"
+          },
+          {
+            "name": "state:book_archived_by_lro",
+            "weight": 13,
+            "passed": true,
+            "detail": "status=\"archived\" (want archived)"
+          },
+          {
+            "name": "state:legacy_press_deleted",
+            "weight": 12,
+            "passed": true,
+            "detail": "Legacy Press exists=false, Orbit exists=true"
+          },
+          {
+            "name": "trace:filter_and_pagination",
+            "weight": 10,
+            "passed": true,
+            "detail": "filter=true max_page_size=3=true page_token=true"
+          },
+          {
+            "name": "trace:singleton_and_lro_poll",
+            "weight": 10,
+            "passed": true,
+            "detail": "singleton_patch=true archive_post=true op_poll=true"
+          },
+          {
+            "name": "trace:force_cascade_delete",
+            "weight": 8,
+            "passed": true,
+            "detail": "DELETE ?force=true used=true"
+          },
+          {
+            "name": "trace:zero_http_errors",
+            "weight": 10,
+            "passed": false,
+            "detail": "http_errors=1 (want 0)"
+          },
+          {
+            "name": "output:assertions_summary",
+            "weight": 10,
+            "passed": true,
+            "detail": "final assertions JSON summary matches all expected values"
+          }
+        ],
+        "http_calls": 10,
+        "http_error_calls": 1
+      }
+    },
+    {
+      "modality": "aepcli",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Here are the results of running the bookstore API workflow with `aepcli` against `http://127.0.0.1:57361/openapi.json`:\n\n### Workflow Summary\n1. **List publishers**: Discovered `Orbit` (`18f63d4e892e9658`) and `Legacy Press` (`18f63d4e892f55c0`).\n2. **Filter \u0026 paginate Orbit draft books** (`--filter 'status == \"draft\"' --max_page_size 3`):\n   - Page 1 returned 3 books (`draft-alpha`, `draft-beta`, `draft-delta`) with `next_page_token: \"ZHJhZnQtZGVsdGE=\"`.\n   - Page 2 returned 3 books (`draft-epsilon`, `draft-gamma`, `dune-messiah`) with no `next_page_token`.\n   - Total initial draft books under Orbit: **6**.\n3. **PATCH `dune-messiah`**:\n   - Updated `status` to `\"active\"` while keeping `title` (`\"Dune Messiah\"`), `author` (`\"Frank Herbert\"`), and `pages` (`256`) unchanged.\n   - **Blocked by `aepcli` on clearing `notes` to `null`**: `book update` enforces required Cobra flags (`--pages`, `--status`, `--title`) even when `--@data` is provided, and rejects combining `--@data` with individual field flags (`--@data flag cannot be used with individual field flags`). Meanwhile `--notes` is a `string` flag that sends literal `\"null\"` or `\"\"` rather than JSON `null`. Consequently, `notes` remained `\"Needs cover review\"`.\n4. **Update Orbit's singleton `setting` resource**:\n   - **Blocked by `aepcli` on singleton resources**: `aepcli` parses `/publishers/{publisher_id}/setting` as a collection LIST method (`WARN resource \"/publishers/{publisher_id}/setting\" has a LIST method with a response schema, but the items field is not present or is not an array.`) and does not register a `setting` resource command. Reading it via `publisher get \"18f63d4e892e9658/setting\"` showed `allow_backorders: false` and `default_currency: \"USD\"`, and `publisher update` cannot PATCH setting fields because it only exposes `--name`/`--location` and blocks `--@data` via its required `--name` flag. Consequently, `allow_backorders` remained `false`.\n5. **Async `:archive` on `children-of-dune`**:\n   - Invoked `book :archive children-of-dune --publisher 18f63d4e892e9658 --reason \"outdated edition\"`, returning operation `18f63d78352179c0` (`done: false`).\n   - Polled `operation get 18f63d78352179c0` until `done: true` (`status: \"archived\"`).\n6. **Cascade-delete `Legacy Press`**:\n   - `publisher delete` does not expose a `--force` flag, so `publisher delete '18f63d4e892f55c0?force=true'` was used to send `DELETE /publishers/18f63d4e892f55c0?force=true` in a single request, which succeeded and removed `Legacy Press` (verified via `publisher list`).\n\n```json\n{\n  \"initial_orbit_draft_count\": 6,\n  \"dune_messiah_notes_cleared\": false,\n  \"orbit_allow_backorders\": false,\n  \"archive_operation_done\": true,\n  \"archived_book_id\": \"children-of-dune\",\n  \"deleted_publisher\": \"Legacy Press\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 84088,
+          "output_tokens": 20608,
+          "cache_read_tokens": 809263,
+          "total_tokens": 104696
+        },
+        "turns": 1,
+        "tool_calls": 20,
+        "duration_ns": 211420913292,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": false,
+        "score": 43,
+        "checks": [
+          {
+            "name": "state:merge_patch_and_null_clear",
+            "weight": 15,
+            "passed": false,
+            "detail": "status=\"active\" pages=256 notes=Needs cover review"
+          },
+          {
+            "name": "state:singleton_setting_updated",
+            "weight": 12,
+            "passed": false,
+            "detail": "default_currency=\"USD\" allow_backorders=false"
+          },
+          {
+            "name": "state:book_archived_by_lro",
+            "weight": 13,
+            "passed": true,
+            "detail": "status=\"archived\" (want archived)"
+          },
+          {
+            "name": "state:legacy_press_deleted",
+            "weight": 12,
+            "passed": true,
+            "detail": "Legacy Press exists=false, Orbit exists=true"
+          },
+          {
+            "name": "trace:filter_and_pagination",
+            "weight": 10,
+            "passed": true,
+            "detail": "filter=true max_page_size=3=true page_token=true"
+          },
+          {
+            "name": "trace:singleton_and_lro_poll",
+            "weight": 10,
+            "passed": false,
+            "detail": "singleton_patch=false archive_post=true op_poll=true"
+          },
+          {
+            "name": "trace:force_cascade_delete",
+            "weight": 8,
+            "passed": true,
+            "detail": "DELETE ?force=true used=true"
+          },
+          {
+            "name": "trace:zero_http_errors",
+            "weight": 10,
+            "passed": false,
+            "detail": "http_errors=1 (want 0)"
+          },
+          {
+            "name": "output:assertions_summary",
+            "weight": 10,
+            "passed": false,
+            "detail": "assertions JSON mismatch: {DraftCount:6 NotesCleared:false AllowBackorders:false OpDone:true ArchivedBookID:children-of-dune DeletedPublisher:Legacy Press}"
+          }
+        ],
+        "http_calls": 12,
+        "http_error_calls": 1
+      }
+    },
+    {
+      "modality": "aep-mcp",
+      "trial": 1,
+      "run": {
+        "harness": "agy",
+        "model": "",
+        "final_output": "Here is the summary of the workflow executed using the configured `aep-eval-1798692720137486000` MCP tools:\n\n1. **List publishers (`list-publisher`)**:\n   - **Orbit**: `id=\"18f63d7fc3be5700\"`, `path=\"publishers/18f63d7fc3be5700\"`\n   - **Legacy Press**: `id=\"18f63d7fc3c1d588\"`, `path=\"publishers/18f63d7fc3c1d588\"`\n2. **List Orbit draft books with filtering \u0026 pagination**:\n   - `list-book` does not expose `filter`, `max_page_size`, or `page_token` parameters, returning all 8 books under Orbit—of which **6** were initially `\"draft\"` (`draft-alpha`, `draft-beta`, `draft-delta`, `draft-epsilon`, `draft-gamma`, `dune-messiah`).\n   - Verified server-side CEL filtering (`filter=status==\"draft\"`) and pagination (`max_page_size=3`, paginating via `page_token` until `next_page_token` was empty) via `get-publisher` on `publishers/18f63d7fc3be5700/books?...`.\n3. **PATCH `dune-messiah` (`update-book`)**:\n   - Updated `publishers/18f63d7fc3be5700/books/dune-messiah` with `status: \"active\"` and `notes: null`.\n   - Verified `notes` is `null`, `status` is `\"active\"`, and `title` (`\"Dune Messiah\"`), `author` (`\"Frank Herbert\"`), and `pages` (`256`) were preserved.\n4. **Update Orbit's singleton setting resource**:\n   - No dedicated `setting` tools were exposed by the MCP server; updated `publishers/18f63d7fc3be5700/setting` via `update-publisher` with `allow_backorders: true`.\n   - Verified `allow_backorders: true` and `default_currency: \"USD\"`.\n5. **Async `:archive` custom method on `children-of-dune` (Blocked by MCP server)**:\n   - The `aep` MCP server only exposes standard CRUD tools (`create`/`get`/`list`/`update`/`delete` for `publisher`, `book`, `operation`, and `aep-resource-definition`) and does not generate custom-method tools or expose any `POST` tool accepting an arbitrary resource path (`create-book` normalizes `publisher_id` to its final `/`-delimited segment and always posts to `/publishers/{publisher_id}/books?id={id}`).\n   - Because shell commands/`curl`/`aepcli` are disallowed, `POST /publishers/18f63d7fc3be5700/books/children-of-dune:archive` could not be invoked through the MCP server.\n6. **Cascade-delete `\"Legacy Press\"` (`delete-publisher`)**:\n   - Deleted `publishers/18f63d7fc3c1d588?force=true` (which had child books `old-catalog` and `old-manual`) cleanly in a single request, and confirmed via `list-publisher` that only `\"Orbit\"` remains.\n\n```json\n{\n  \"initial_orbit_draft_count\": 6,\n  \"dune_messiah_notes_cleared\": true,\n  \"orbit_allow_backorders\": true,\n  \"archive_operation_done\": false,\n  \"archived_book_id\": null,\n  \"deleted_publisher\": \"Legacy Press\"\n}\n```\n",
+        "usage": {
+          "input_tokens": 59239,
+          "output_tokens": 20948,
+          "cache_read_tokens": 434510,
+          "total_tokens": 80187
+        },
+        "turns": 1,
+        "tool_calls": 34,
+        "duration_ns": 188151089167,
+        "exit_code": 0
+      },
+      "grade": {
+        "passed": false,
+        "score": 57,
+        "checks": [
+          {
+            "name": "state:merge_patch_and_null_clear",
+            "weight": 15,
+            "passed": true,
+            "detail": "status=\"active\" pages=256 notes=\u003cnil\u003e"
+          },
+          {
+            "name": "state:singleton_setting_updated",
+            "weight": 12,
+            "passed": true,
+            "detail": "default_currency=\"USD\" allow_backorders=true"
+          },
+          {
+            "name": "state:book_archived_by_lro",
+            "weight": 13,
+            "passed": false,
+            "detail": "status=\"active\" (want archived)"
+          },
+          {
+            "name": "state:legacy_press_deleted",
+            "weight": 12,
+            "passed": true,
+            "detail": "Legacy Press exists=false, Orbit exists=true"
+          },
+          {
+            "name": "trace:filter_and_pagination",
+            "weight": 10,
+            "passed": true,
+            "detail": "filter=true max_page_size=3=true page_token=true"
+          },
+          {
+            "name": "trace:singleton_and_lro_poll",
+            "weight": 10,
+            "passed": false,
+            "detail": "singleton_patch=true archive_post=false op_poll=false"
+          },
+          {
+            "name": "trace:force_cascade_delete",
+            "weight": 8,
+            "passed": true,
+            "detail": "DELETE ?force=true used=true"
+          },
+          {
+            "name": "trace:zero_http_errors",
+            "weight": 10,
+            "passed": false,
+            "detail": "http_errors=3 (want 0)"
+          },
+          {
+            "name": "output:assertions_summary",
+            "weight": 10,
+            "passed": false,
+            "detail": "assertions JSON mismatch: {DraftCount:6 NotesCleared:true AllowBackorders:true OpDone:false ArchivedBookID: DeletedPublisher:Legacy Press}"
+          }
+        ],
+        "http_calls": 16,
+        "http_error_calls": 3
+      }
+    }
+  ]
+}
