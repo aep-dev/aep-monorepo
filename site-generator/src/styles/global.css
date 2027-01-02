@@ -46,3 +46,110 @@
     margin-top: 1rem;
   }
 }
+
+/* Protocol Paper theme: Geist + Geist Mono + crisp neutral/cobalt palette */
+:root {
+  --sl-font: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sl-font-mono:
+    "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  --aep-font-display:
+    "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Starlight Dark Mode tokens (crisp neutral carbon + cobalt blue) */
+  --sl-color-bg: #0d1117;
+  --sl-color-bg-nav: #0d1117;
+  --sl-color-bg-sidebar: #131820;
+  --sl-color-hairline-light: #242c37;
+  --sl-color-hairline-shade: #1d242e;
+  --sl-color-accent-low: #172554;
+  --sl-color-accent: #2563eb;
+  --sl-color-accent-high: #60a5fa;
+
+  /* Homepage semantic tokens (dark) */
+  --aep-bg: #0d1117;
+  --aep-band: #131922;
+  --aep-surface: #161b22;
+  --aep-surface-muted: #11161d;
+  --aep-code-bg: #161b22;
+  --aep-code-bar: #1c222b;
+  --aep-ink: #e6edf3;
+  --aep-ink-2: #9da7b3;
+  --aep-ink-3: #7d8590;
+  --aep-border: #2b3440;
+  --aep-border-strong: #3d4856;
+  --aep-accent: #60a5fa;
+  --aep-accent-hover: #93c5fd;
+  --aep-accent-ink: #0b1220;
+  --aep-accent-soft: #172554;
+  --aep-accent-border: #3b82f6;
+  --aep-code-kw: #79c0ff;
+  --aep-code-str: #7ee787;
+  --aep-code-ref: #d2a8ff;
+  --aep-code-dim: #7d8590;
+}
+
+:root[data-theme="light"] {
+  /* Starlight Light Mode tokens (crisp white paper + cobalt blue) */
+  --sl-color-bg: #ffffff;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #f6f8fa;
+  --sl-color-hairline-light: #e2e8f0;
+  --sl-color-hairline-shade: #d8dee4;
+  --sl-color-accent-low: #eff6ff;
+  --sl-color-accent: #1d4ed8;
+  --sl-color-accent-high: #1e3a8a;
+
+  /* Homepage semantic tokens (light) */
+  --aep-bg: #ffffff;
+  --aep-band: #f6f8fa;
+  --aep-surface: #ffffff;
+  --aep-surface-muted: #f8fafc;
+  --aep-code-bg: #f6f8fa;
+  --aep-code-bar: #eef2f6;
+  --aep-ink: #0f172a;
+  --aep-ink-2: #475569;
+  --aep-ink-3: #64748b;
+  --aep-border: #d8dee4;
+  --aep-border-strong: #b8c2cc;
+  --aep-accent: #1d4ed8;
+  --aep-accent-hover: #1e40af;
+  --aep-accent-ink: #ffffff;
+  --aep-accent-soft: #eff6ff;
+  --aep-accent-border: #93c5fd;
+  --aep-code-kw: #1d4ed8;
+  --aep-code-str: #0f766e;
+  --aep-code-ref: #6d28d9;
+  --aep-code-dim: #64748b;
+}
+
+/* Display font applied to Starlight page headings */
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.content-panel h1#_top {
+  font-family: var(--aep-font-display);
+  letter-spacing: -0.025em;
+}
+
+/* Full-bleed custom layout strictly scoped to the homepage */
+body:has(.aep-home) main {
+  padding-bottom: 0;
+}
+
+body:has(.aep-home) .content-panel {
+  padding: 0;
+  border-top: none;
+}
+
+/* Hide Starlight's auto-generated splash page title block when custom hero renders H1 */
+body:has(.aep-home) .content-panel:has(h1#_top) {
+  display: none;
+}
+
+body:has(.aep-home) .content-panel .sl-container {
+  max-width: 100%;
+  margin-inline: 0;
+}
+
+body:has(.aep-home) .sl-markdown-content {
+  margin-top: 0;
+}

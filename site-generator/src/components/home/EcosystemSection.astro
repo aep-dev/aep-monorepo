@@ -1,0 +1,1321 @@
+---
+const terraformCopy = `terraform {
+  required_providers {
+    aep = { source = "aep-dev/aep" }
+  }
+}
+
+resource "aep_publisher" "example" {
+  description = "Example publisher"
+}
+
+resource "aep_book" "example" {
+  publisher_id = aep_publisher.example.id
+  isbn         = "978-0-13-468599-1"
+  title        = "The Go Programming Language"
+}`;
+
+const aepcliCopy = `aepcli core config add roblox \\
+  --openapi-path=https://raw.githubusercontent.com/Roblox/creator-docs/refs/heads/main/content/en-us/reference/cloud/cloud.docs.json \\
+  --path-prefix=/cloud/v2 \\
+  --server-url=https://apis.roblox.com \\
+  --headers="x-api-key=\${ROBLOX_API_KEY}"
+
+aepcli roblox users get \${USER_ID}`;
+
+const mcpCopy = `npm run serve -- \\
+  --openapi-url="http://localhost:8081/openapi.json"
+
+npx @modelcontextprotocol/inspector \\
+  node src/bin.js \\
+  --openapi-url="http://localhost:8081/openapi.json"`;
+
+const aepbaseCopy = `go install github.com/aep-dev/aep-monorepo/aepbase@latest
+
+# Boot a stateful SQLite server directly from an OpenAPI spec
+aepbase -openapi ./bookstore.yaml -in-memory
+
+# Create and list resources against the running server
+curl -X POST http://localhost:8081/publishers \\
+  -H "Content-Type: application/json" \\
+  -d '{"id": "chilton", "description": "Chilton Book Company"}'
+curl http://localhost:8081/publishers`;
+
+const spectralCopy = `# .spectral.yaml (OpenAPI compliance in CI and VS Code)
+extends:
+  - '@aep_dev/aep-openapi-linter'
+
+# Protobuf / gRPC linter
+# go install github.com/aep-dev/aep-monorepo/api-linter/cmd/api-linter@latest
+# api-linter --config aep.yaml ./proto/...`;
+---
+
+<section
+  class="aep-eco-section not-content"
+  aria-labelledby="ecosystem-heading"
+>
+  <div class="aep-wrap">
+    <div class="aep-eco-head">
+      <div>
+        <h2 id="ecosystem-heading">Zero-configuration tooling</h2>
+        <p class="aep-eco-sub">
+          Lint your OpenAPI or Protobuf definitions for AEP compliance, then
+          point shared clients—Terraform, CLI, Web UI, and MCP—at your OpenAPI
+          spec without writing per-API client code.
+        </p>
+      </div>
+      <a href="/tooling-and-ecosystem">Full tooling guide →</a>
+    </div>
+
+    <!-- Shared Standard Interface Comparison Diagram (mismatched vs. uniform shapes) -->
+    <div class="aep-compare-card">
+      <div class="aep-compare-col aep-compare-left">
+        <div class="aep-compare-kicker">
+          <h3>Without a shared standard</h3>
+          <span class="aep-compare-meta">Every API has its own shape</span>
+        </div>
+        <svg
+          class="aep-iface-svg"
+          viewBox="0 0 490 234"
+          width="100%"
+          xmlns="http://www.w3.org/2000/svg"
+          role="img"
+          aria-label="Without a shared standard, each API invents its own interface shape, requiring bespoke clients per service"
+        >
+          <text x="10" y="16" class="if-axis">YOUR APIS</text>
+          <text x="480" y="16" text-anchor="end" class="if-axis"
+            >BESPOKE CLIENTS</text
+          >
+
+          <!-- API 1: jagged profile -->
+          <path
+            d="M 10 34 L 184 34 L 198 48 L 184 62 L 198 76 L 184 90 L 10 90 Z"
+            class="if-adhoc-api"></path>
+          <text x="24" y="58" class="if-adhoc-title">Billing API</text>
+          <text x="24" y="76" class="if-adhoc-sub">?page=2 · /createInvoice</text
+          >
+
+          <line x1="206" y1="62" x2="286" y2="62" class="if-adhoc-gap"></line>
+
+          <path
+            d="M 294 34 L 480 34 L 480 90 L 294 90 L 308 76 L 294 62 L 308 48 Z"
+            class="if-adhoc-client"></path>
+          <text x="320" y="58" class="if-adhoc-ctitle"
+            >Billing CLI &amp; provider</text
+          >
+          <text x="320" y="76" class="if-adhoc-sub">Only works with Billing</text
+          >
+
+          <!-- API 2: stepped profile -->
+          <path
+            d="M 10 104 L 186 104 L 186 118 L 198 118 L 198 146 L 186 146 L 186 160 L 10 160 Z"
+            class="if-adhoc-api"></path>
+          <text x="24" y="128" class="if-adhoc-title">Catalog API</text>
+          <text x="24" y="146" class="if-adhoc-sub">?cursor= · /update_item</text
+          >
+
+          <line x1="206" y1="132" x2="286" y2="132" class="if-adhoc-gap"></line>
+
+          <path
+            d="M 294 104 L 480 104 L 480 160 L 294 160 L 294 146 L 306 146 L 306 118 L 294 118 Z"
+            class="if-adhoc-client"></path>
+          <text x="320" y="128" class="if-adhoc-ctitle"
+            >Catalog CLI &amp; scripts</text
+          >
+          <text x="320" y="146" class="if-adhoc-sub"
+            >Only works with Catalog</text
+          >
+
+          <!-- API 3: concave arc profile -->
+          <path
+            d="M 10 174 L 194 174 Q 178 202 194 230 L 10 230 Z"
+            class="if-adhoc-api"></path>
+          <text x="24" y="198" class="if-adhoc-title">Users API</text>
+          <text x="24" y="216" class="if-adhoc-sub">POST /doAction · custom</text
+          >
+
+          <line x1="198" y1="202" x2="286" y2="202" class="if-adhoc-gap"></line>
+
+          <path
+            d="M 304 174 L 480 174 L 480 230 L 304 230 Q 288 202 304 174 Z"
+            class="if-adhoc-client"></path>
+          <text x="320" y="198" class="if-adhoc-ctitle">Raw Swagger / curl</text
+          >
+          <text x="320" y="216" class="if-adhoc-sub"
+            >No shared UI or Terraform</text
+          >
+        </svg>
+        <p class="aep-compare-caption">
+          <strong>Nothing is interchangeable.</strong> Because every API invents
+          its own conventions, every client has to be custom-built per service.
+        </p>
+      </div>
+
+      <div class="aep-compare-col aep-compare-right">
+        <div class="aep-compare-kicker">
+          <h3>With the AEP standard</h3>
+          <span class="aep-compare-meta aep-compare-meta-accent"
+            >Same interface everywhere</span
+          >
+        </div>
+        <svg
+          class="aep-iface-svg"
+          viewBox="0 0 490 234"
+          width="100%"
+          xmlns="http://www.w3.org/2000/svg"
+          role="img"
+          aria-label="With the AEP-2026 standard, every API and every shared client conforms to the same uniform interface shape and connects directly"
+        >
+          <text x="10" y="16" class="if-axis">ANY AEP API</text>
+          <text x="245" y="16" text-anchor="middle" class="if-spec-label"
+            >AEP-2026 SPEC</text
+          >
+          <text x="480" y="16" text-anchor="end" class="if-axis"
+            >ANY SHARED CLIENT</text
+          >
+
+          <!-- Shared specification datum plane -->
+          <line x1="245" y1="26" x2="245" y2="232" class="if-spec-datum"></line>
+
+          <!-- Left: 3 AEP APIs sharing one uniform interface tab -->
+          <a
+            href="#panel-linters"
+            class="aep-iface-node aep-iface-api"
+            data-tab="linters"
+          >
+            <path
+              d="M 10 34 L 206 34 L 206 50 L 220 50 L 220 74 L 206 74 L 206 90 L 10 90 Z"
+              class="if-aep-api"></path>
+            <text x="24" y="58" class="if-aep-title">Billing API</text>
+            <text x="24" y="76" class="if-aep-sub">OpenAPI · linted</text>
+          </a>
+
+          <a
+            href="#panel-linters"
+            class="aep-iface-node aep-iface-api"
+            data-tab="linters"
+          >
+            <path
+              d="M 10 104 L 206 104 L 206 120 L 220 120 L 220 144 L 206 144 L 206 160 L 10 160 Z"
+              class="if-aep-api"></path>
+            <text x="24" y="128" class="if-aep-title">Catalog API</text>
+            <text x="24" y="146" class="if-aep-sub">Protobuf · linted</text>
+          </a>
+
+          <a
+            href="#panel-aepbase"
+            class="aep-iface-node aep-iface-api"
+            data-tab="aepbase"
+          >
+            <path
+              d="M 10 174 L 206 174 L 206 190 L 220 190 L 220 214 L 206 214 L 206 230 L 10 230 Z"
+              class="if-aep-api"></path>
+            <text x="24" y="198" class="if-aep-title">Users API</text>
+            <text x="24" y="216" class="if-aep-sub">OpenAPI · aepbase</text>
+          </a>
+
+          <!-- Right: 4 Shared Clients sharing the exact same matching receptor -->
+          <a
+            href="#panel-terraform"
+            class="aep-iface-node aep-iface-client is-selected"
+            data-tab="terraform"
+          >
+            <path
+              d="M 270 34 L 480 34 L 480 76 L 270 76 L 270 65 L 282 65 L 282 45 L 270 45 Z"
+              class="if-aep-client"></path>
+            <text x="296" y="59" class="if-client-label"
+              >terraform-provider-aep</text
+            >
+          </a>
+
+          <a
+            href="#panel-explorer"
+            class="aep-iface-node aep-iface-client"
+            data-tab="explorer"
+          >
+            <path
+              d="M 270 86 L 480 86 L 480 128 L 270 128 L 270 117 L 282 117 L 282 97 L 270 97 Z"
+              class="if-aep-client"></path>
+            <text x="296" y="111" class="if-client-label">aep-explorer</text>
+          </a>
+
+          <a
+            href="#panel-aepcli"
+            class="aep-iface-node aep-iface-client"
+            data-tab="aepcli"
+          >
+            <path
+              d="M 270 138 L 480 138 L 480 180 L 270 180 L 270 169 L 282 169 L 282 149 L 270 149 Z"
+              class="if-aep-client"></path>
+            <text x="296" y="163" class="if-client-label">aepcli</text>
+          </a>
+
+          <a
+            href="#panel-mcp"
+            class="aep-iface-node aep-iface-client"
+            data-tab="mcp"
+          >
+            <path
+              d="M 270 190 L 480 190 L 480 232 L 270 232 L 270 221 L 282 221 L 282 201 L 270 201 Z"
+              class="if-aep-client"></path>
+            <text x="296" y="215" class="if-client-label">aep-mcp-server</text>
+          </a>
+        </svg>
+        <p class="aep-compare-caption">
+          <strong>Every compliant API fits every client.</strong> Point any
+          shared tool at an AEP-compliant OpenAPI spec and it works immediately,
+          with no bespoke client code.
+        </p>
+      </div>
+    </div>
+
+    <!-- Single Tabbed Tooling Inspector -->
+    <div class="aep-inspector">
+      <div
+        class="aep-tabs"
+        role="tablist"
+        aria-label="Inspect tools in the AEP ecosystem"
+      >
+        <button
+          type="button"
+          class="aep-tab"
+          role="tab"
+          id="tab-terraform"
+          aria-selected="true"
+          aria-controls="panel-terraform"
+          data-tab="terraform"
+        >
+          Terraform
+        </button>
+        <button
+          type="button"
+          class="aep-tab"
+          role="tab"
+          id="tab-explorer"
+          aria-selected="false"
+          aria-controls="panel-explorer"
+          data-tab="explorer"
+        >
+          AEP Explorer
+        </button>
+        <button
+          type="button"
+          class="aep-tab"
+          role="tab"
+          id="tab-aepcli"
+          aria-selected="false"
+          aria-controls="panel-aepcli"
+          data-tab="aepcli"
+        >
+          aepcli
+        </button>
+        <button
+          type="button"
+          class="aep-tab"
+          role="tab"
+          id="tab-mcp"
+          aria-selected="false"
+          aria-controls="panel-mcp"
+          data-tab="mcp"
+        >
+          MCP &amp; llms.txt
+        </button>
+        <button
+          type="button"
+          class="aep-tab"
+          role="tab"
+          id="tab-aepbase"
+          aria-selected="false"
+          aria-controls="panel-aepbase"
+          data-tab="aepbase"
+        >
+          aepbase
+        </button>
+        <button
+          type="button"
+          class="aep-tab"
+          role="tab"
+          id="tab-linters"
+          aria-selected="false"
+          aria-controls="panel-linters"
+          data-tab="linters"
+        >
+          Linters &amp; Codegen
+        </button>
+      </div>
+
+      <!-- Panel 1: Terraform -->
+      <div
+        class="aep-panel-grid"
+        role="tabpanel"
+        id="panel-terraform"
+        aria-labelledby="tab-terraform"
+        data-panel="terraform"
+      >
+        <div class="aep-panel-copy">
+          <h3>Terraform Provider</h3>
+          <p>
+            Reads your OpenAPI spec at startup via <code>AEP_OPENAPI</code> and
+            dynamically generates Terraform resources (<code
+              >aep_&lt;resource&gt;</code
+            >) and collection data sources. Embed it as a Go library if you want
+            to ship a branded provider.
+          </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Input</dt>
+              <dd>OpenAPI 3.x document</dd>
+            </div>
+            <div>
+              <dt>Distribution</dt>
+              <dd>Terraform Registry &amp; Go module</dd>
+            </div>
+          </dl>
+          <a
+            class="aep-ext-link"
+            href="https://github.com/aep-dev/terraform-provider-aep"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            aep-dev/terraform-provider-aep ↗
+          </a>
+        </div>
+        <div class="aep-artifact">
+          <div class="aep-artifact-bar">
+            <span>main.tf</span>
+            <button
+              type="button"
+              class="aep-copy-btn"
+              data-copy={terraformCopy}
+              aria-label="Copy Terraform example">Copy</button
+            >
+          </div>
+          <pre
+            class="aep-code"><span class="cd"># Set AEP_OPENAPI to your OpenAPI URL or file</span>
+<span class="ck">terraform</span> &#123;
+  <span class="ck">required_providers</span> &#123;
+    aep = &#123; source = <span class="cs">"aep-dev/aep"</span> &#125;
+  &#125;
+&#125;
+
+<span class="ck">resource</span> <span class="cs">"aep_publisher"</span> <span class="cs">"example"</span> &#123;
+  description = <span class="cs">"Example publisher"</span>
+&#125;
+
+<span class="ck">resource</span> <span class="cs">"aep_book"</span> <span class="cs">"example"</span> &#123;
+  publisher_id = <span class="cg">aep_publisher.example.id</span>
+  isbn         = <span class="cs">"978-0-13-468599-1"</span>
+  title        = <span class="cs">"The Go Programming Language"</span>
+&#125;</pre>
+        </div>
+      </div>
+
+      <!-- Panel 2: AEP Explorer -->
+      <div
+        class="aep-panel-grid"
+        role="tabpanel"
+        id="panel-explorer"
+        aria-labelledby="tab-explorer"
+        data-panel="explorer"
+        hidden
+      >
+        <div class="aep-panel-copy">
+          <h3>AEP Explorer</h3>
+          <p>
+            Unlike Swagger UI, AEP Explorer is resource-oriented. Point it at an
+            OpenAPI spec to browse collections, filter objects, and create or
+            update resources without building raw HTTP requests by hand.
+          </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Input</dt>
+              <dd>OpenAPI URL or file</dd>
+            </div>
+            <div>
+              <dt>Hosted at</dt>
+              <dd>ui.aep.dev (or self-hosted)</dd>
+            </div>
+          </dl>
+          <a
+            class="aep-ext-link"
+            href="https://ui.aep.dev"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open live at ui.aep.dev ↗
+          </a>
+        </div>
+        <a
+          class="aep-browser-frame"
+          href="https://ui.aep.dev"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Open AEP Explorer live at ui.aep.dev"
+        >
+          <div class="aep-browser-bar">
+            <span>ui.aep.dev</span>
+            <span class="aep-browser-cta">Try live ↗</span>
+          </div>
+          <img
+            src="/aep-explorer-preview.png"
+            alt="AEP Explorer web UI listing Publishers resources"
+            width="2160"
+            height="843"
+          />
+        </a>
+      </div>
+
+      <!-- Panel 3: aepcli -->
+      <div
+        class="aep-panel-grid"
+        role="tabpanel"
+        id="panel-aepcli"
+        aria-labelledby="tab-aepcli"
+        data-panel="aepcli"
+        hidden
+      >
+        <div class="aep-panel-copy">
+          <h3>aepcli</h3>
+          <p>
+            A dynamic CLI that reads commands from your OpenAPI document instead
+            of baking them into a binary. Point it at any compliant service,
+            such as Roblox’s Cloud v2 API, and run commands right away.
+          </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Input</dt>
+              <dd>OpenAPI 3.x + auth headers</dd>
+            </div>
+            <div>
+              <dt>Runtime</dt>
+              <dd>Single Go binary</dd>
+            </div>
+          </dl>
+          <a
+            class="aep-ext-link"
+            href="https://github.com/aep-dev/aepcli"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            aep-dev/aepcli ↗
+          </a>
+        </div>
+        <div class="aep-artifact">
+          <div class="aep-artifact-bar">
+            <span>shell</span>
+            <button
+              type="button"
+              class="aep-copy-btn"
+              data-copy={aepcliCopy}
+              aria-label="Copy aepcli commands">Copy</button
+            >
+          </div>
+          <pre
+            class="aep-code"><span class="cd"># Query Roblox's Cloud v2 API with aepcli</span>
+<span class="cg">$</span> aepcli core config add roblox \
+  --openapi-path=https://.../Roblox/creator-docs/cloud.docs.json \
+  --path-prefix=/cloud/v2 \
+  --server-url=https://apis.roblox.com \
+  --headers=<span class="cs">"x-api-key=$&#123;ROBLOX_API_KEY&#125;"</span>
+
+<span class="cg">$</span> aepcli roblox users get <span class="ck">$&#123;USER_ID&#125;</span></pre>
+        </div>
+      </div>
+
+      <!-- Panel 4: MCP & llms.txt -->
+      <div
+        class="aep-panel-grid"
+        role="tabpanel"
+        id="panel-mcp"
+        aria-labelledby="tab-mcp"
+        data-panel="mcp"
+        hidden
+      >
+        <div class="aep-panel-copy">
+          <h3>MCP Server &amp; llms.txt</h3>
+          <p>
+            Generates MCP resources for reading and listing, plus MCP tools for
+            creating, updating, and deleting objects directly from OpenAPI. Pair
+            with <a href="/llms.txt"><code>aep.dev/llms.txt</code></a> so coding
+            agents reference the spec directly.
+          </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Input</dt>
+              <dd>OpenAPI 3.x URL</dd>
+            </div>
+            <div>
+              <dt>Spec index</dt>
+              <dd><a href="/llms.txt">aep.dev/llms.txt</a></dd>
+            </div>
+          </dl>
+          <a
+            class="aep-ext-link"
+            href="https://github.com/aep-dev/aep-mcp-server"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            aep-dev/aep-mcp-server ↗
+          </a>
+        </div>
+        <div class="aep-artifact">
+          <div class="aep-artifact-bar">
+            <span>shell</span>
+            <button
+              type="button"
+              class="aep-copy-btn"
+              data-copy={mcpCopy}
+              aria-label="Copy MCP server commands">Copy</button
+            >
+          </div>
+          <pre
+            class="aep-code"><span class="cd"># Serve MCP resources and tools for any AEP OpenAPI spec</span>
+<span class="cg">$</span> npm run serve -- \
+  --openapi-url=<span class="cs">"http://localhost:8081/openapi.json"</span>
+
+<span class="cd"># Inspect the generated resources and tools locally</span>
+<span class="cg">$</span> npx @modelcontextprotocol/inspector \
+  node src/bin.js \
+  --openapi-url=<span class="cs">"http://localhost:8081/openapi.json"</span></pre>
+        </div>
+      </div>
+
+      <!-- Panel 5: aepbase -->
+      <div
+        class="aep-panel-grid"
+        role="tabpanel"
+        id="panel-aepbase"
+        aria-labelledby="tab-aepbase"
+        data-panel="aepbase"
+        hidden
+      >
+        <div class="aep-panel-copy">
+          <h3>aepbase</h3>
+          <p>
+            A stateful SQLite-backed AEP server. Boot it straight from an
+            OpenAPI spec, or define resources dynamically at runtime, with full
+            CRUD, nested resources, custom methods, and CORS pre-configured for
+            <code>ui.aep.dev</code>.
+          </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>Storage</dt>
+              <dd>SQLite (file or in-memory)</dd>
+            </div>
+            <div>
+              <dt>Runtime</dt>
+              <dd>Go binary</dd>
+            </div>
+          </dl>
+          <a
+            class="aep-ext-link"
+            href="https://github.com/aep-dev/aep-monorepo/tree/main/aepbase"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            aep-dev/aep-monorepo/aepbase ↗
+          </a>
+        </div>
+        <div class="aep-artifact">
+          <div class="aep-artifact-bar">
+            <span>shell</span>
+            <button
+              type="button"
+              class="aep-copy-btn"
+              data-copy={aepbaseCopy}
+              aria-label="Copy aepbase commands">Copy</button
+            >
+          </div>
+          <pre
+            class="aep-code"><span class="cg">$</span> go install github.com/aep-dev/aep-monorepo/aepbase@latest
+
+<span class="cd"># Boot a stateful SQLite server directly from an OpenAPI spec</span>
+<span class="cg">$</span> aepbase -openapi ./bookstore.yaml -in-memory
+
+<span class="cd"># Create and list resources against the running server</span>
+<span class="cg">$</span> curl -X POST http://localhost:8081/publishers \
+  -H <span class="cs">"Content-Type: application/json"</span> \
+  -d <span class="cs">'&#123;"id": "chilton", "description": "Chilton Book Company"&#125;'</span>
+<span class="cg">$</span> curl http://localhost:8081/publishers</pre>
+        </div>
+      </div>
+
+      <!-- Panel 6: Linters & Codegen -->
+      <div
+        class="aep-panel-grid"
+        role="tabpanel"
+        id="panel-linters"
+        aria-labelledby="tab-linters"
+        data-panel="linters"
+        hidden
+      >
+        <div class="aep-panel-copy">
+          <h3>Linters &amp; Codegen</h3>
+          <p>
+            Enforce compliance in CI with
+            <a href="/tooling/openapi-linter"
+              ><code>aep-openapi-linter</code></a
+            >
+            (Spectral) and <a href="/tooling/linter"><code>api-linter</code></a>
+            (Protobuf), generate RPCs from resource YAML with <code>aepc</code>,
+            or author OpenAPI schemas in TypeSpec.
+          </p>
+          <dl class="aep-tool-meta">
+            <div>
+              <dt>OpenAPI</dt>
+              <dd>Spectral ruleset + TypeSpec</dd>
+            </div>
+            <div>
+              <dt>Protobuf</dt>
+              <dd>api-linter + aepc codegen</dd>
+            </div>
+          </dl>
+          <div class="aep-inline-links">
+            <a class="aep-ext-link" href="/tooling/openapi-linter"
+              >OpenAPI linter →</a
+            >
+            <a class="aep-ext-link" href="/tooling/linter">Protobuf linter →</a>
+            <a
+              class="aep-ext-link"
+              href="https://github.com/thegagne/aep-typespec"
+              target="_blank"
+              rel="noopener noreferrer">aep-typespec ↗</a
+            >
+          </div>
+        </div>
+        <div class="aep-artifact">
+          <div class="aep-artifact-bar">
+            <span>.spectral.yaml &amp; CLI</span>
+            <button
+              type="button"
+              class="aep-copy-btn"
+              data-copy={spectralCopy}
+              aria-label="Copy linter config">Copy</button
+            >
+          </div>
+          <pre
+            class="aep-code"><span class="cd"># .spectral.yaml (OpenAPI compliance in CI and VS Code)</span>
+<span class="ck">extends</span>:
+  - <span class="cs">'@aep_dev/aep-openapi-linter'</span>
+
+<span class="cd"># Protobuf / gRPC linter</span>
+<span class="cg">$</span> go install github.com/aep-dev/aep-monorepo/api-linter/cmd/api-linter@latest
+<span class="cg">$</span> api-linter --config aep.yaml ./proto/...</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const section = document.querySelector(".aep-eco-section");
+  if (section) {
+    const diagramNodes =
+      section.querySelectorAll<SVGElement>(".aep-iface-node");
+    const tabs = [...section.querySelectorAll<HTMLButtonElement>(".aep-tab")];
+    const panels = section.querySelectorAll<HTMLElement>("[data-panel]");
+
+    const selectTab = (tabName: string) => {
+      tabs.forEach((t) => {
+        const active = t.dataset.tab === tabName;
+        t.setAttribute("aria-selected", String(active));
+      });
+      panels.forEach((p) => {
+        p.hidden = p.dataset.panel !== tabName;
+      });
+      diagramNodes.forEach((node) => {
+        node.classList.toggle("is-selected", node.dataset.tab === tabName);
+      });
+    };
+
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener("click", () => {
+        if (tab.dataset.tab) selectTab(tab.dataset.tab);
+      });
+      tab.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        e.preventDefault();
+        const nextIdx =
+          e.key === "ArrowRight"
+            ? (idx + 1) % tabs.length
+            : (idx - 1 + tabs.length) % tabs.length;
+        const next = tabs[nextIdx];
+        if (next.dataset.tab) {
+          selectTab(next.dataset.tab);
+          next.focus();
+        }
+      });
+    });
+
+    diagramNodes.forEach((node) => {
+      const tabName = node.dataset.tab;
+      if (tabName) {
+        node.addEventListener("click", (e) => {
+          e.preventDefault();
+          selectTab(tabName);
+        });
+      }
+    });
+
+    section
+      .querySelectorAll<HTMLButtonElement>(".aep-copy-btn")
+      .forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const text = btn.dataset.copy;
+          if (!text) return;
+          try {
+            await navigator.clipboard.writeText(text);
+            const orig = btn.textContent;
+            btn.textContent = "Copied";
+            setTimeout(() => {
+              btn.textContent = orig;
+            }, 1600);
+          } catch {
+            // Ignore clipboard errors in restricted contexts
+          }
+        });
+      });
+  }
+</script>
+
+<style>
+  .aep-eco-section {
+    background: var(--aep-band);
+    border-top: 1px solid var(--aep-border);
+    border-bottom: 1px solid var(--aep-border);
+    color: var(--aep-ink);
+    padding: 2.5rem 0 3rem;
+  }
+
+  .aep-wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 2rem;
+  }
+
+  .aep-eco-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.35rem;
+  }
+
+  .aep-eco-head h2 {
+    font-family: var(--aep-font-display);
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--aep-ink);
+    margin: 0 0 0.4rem;
+  }
+
+  .aep-eco-sub {
+    font-size: 0.92rem;
+    line-height: 1.58;
+    color: var(--aep-ink-2);
+    max-width: 660px;
+    margin: 0;
+  }
+
+  .aep-eco-head a {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--aep-accent);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .aep-eco-head a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* Shared Standard Interface Comparison Card */
+  .aep-compare-card {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--aep-surface);
+    border: 1px solid var(--aep-border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 1.75rem;
+  }
+
+  .aep-compare-col {
+    padding: 1.45rem 1.7rem 1.35rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .aep-compare-left {
+    background: var(--aep-surface-muted);
+    border-right: 1px solid var(--aep-border);
+  }
+
+  .aep-compare-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.9rem;
+  }
+
+  .aep-compare-kicker h3 {
+    font-family: var(--aep-font-display);
+    font-size: 0.98rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--aep-ink);
+    margin: 0;
+  }
+
+  .aep-compare-left .aep-compare-kicker h3 {
+    color: var(--aep-ink-2);
+  }
+
+  .aep-compare-meta {
+    font-family: var(--sl-font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--aep-ink-3);
+  }
+
+  .aep-compare-meta-accent {
+    color: var(--aep-accent);
+  }
+
+  .aep-iface-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .if-axis {
+    font-family: var(--sl-font-mono);
+    font-size: 10px;
+    fill: var(--aep-ink-3);
+    letter-spacing: 0.06em;
+  }
+
+  .if-spec-label {
+    font-family: var(--sl-font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    fill: var(--aep-accent);
+    letter-spacing: 0.06em;
+  }
+
+  .if-spec-datum {
+    stroke: var(--aep-accent);
+    stroke-width: 1.75;
+    stroke-dasharray: 4 4;
+  }
+
+  /* Left side (Ad-hoc) SVG styles */
+  .if-adhoc-api {
+    fill: var(--aep-surface);
+    stroke: var(--aep-border-strong);
+    stroke-width: 1.35;
+  }
+
+  .if-adhoc-client {
+    fill: var(--aep-band);
+    stroke: var(--aep-border-strong);
+    stroke-width: 1.35;
+    stroke-dasharray: 4 3;
+  }
+
+  .if-adhoc-gap {
+    stroke: var(--aep-border-strong);
+    stroke-width: 1.35;
+    stroke-dasharray: 3 4;
+  }
+
+  .if-adhoc-title {
+    font-family: var(--sl-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--aep-ink-2);
+  }
+
+  .if-adhoc-ctitle {
+    font-family: var(--sl-font);
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--aep-ink-2);
+  }
+
+  .if-adhoc-sub {
+    font-family: var(--sl-font-mono);
+    font-size: 10px;
+    fill: var(--aep-ink-2);
+    opacity: 0.85;
+  }
+
+  /* Right side (AEP Standard) interactive SVG styles */
+  .aep-iface-node {
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .if-aep-api {
+    fill: var(--aep-band);
+    stroke: var(--aep-border-strong);
+    stroke-width: 1.35;
+    transition:
+      fill 0.15s ease,
+      stroke 0.15s ease;
+  }
+
+  .aep-iface-api:hover .if-aep-api,
+  .aep-iface-api:focus-visible .if-aep-api,
+  .aep-iface-api.is-selected .if-aep-api {
+    fill: var(--aep-accent-soft);
+    stroke: var(--aep-accent);
+    stroke-width: 1.65;
+  }
+
+  .if-aep-title {
+    font-family: var(--sl-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--aep-ink);
+    transition: fill 0.15s ease;
+  }
+
+  .if-aep-sub {
+    font-family: var(--sl-font-mono);
+    font-size: 10px;
+    fill: var(--aep-ink-2);
+  }
+
+  .aep-iface-api.is-selected .if-aep-title,
+  .aep-iface-api:hover .if-aep-title {
+    fill: var(--aep-accent);
+  }
+
+  .if-aep-client {
+    fill: var(--aep-surface);
+    stroke: var(--aep-border-strong);
+    stroke-width: 1.35;
+    transition:
+      fill 0.15s ease,
+      stroke 0.15s ease;
+  }
+
+  .if-client-label {
+    font-family: var(--sl-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--aep-ink);
+    transition: fill 0.15s ease;
+  }
+
+  .aep-iface-client:hover .if-aep-client,
+  .aep-iface-client:focus-visible .if-aep-client {
+    stroke: var(--aep-accent);
+  }
+
+  .aep-iface-client.is-selected .if-aep-client {
+    fill: var(--aep-accent-soft);
+    stroke: var(--aep-accent);
+    stroke-width: 1.65;
+  }
+
+  .aep-iface-client.is-selected .if-client-label,
+  .aep-iface-client:hover .if-client-label {
+    fill: var(--aep-accent);
+  }
+
+  .aep-compare-caption {
+    margin: 0.9rem 0 0;
+    font-size: 0.84rem;
+    line-height: 1.52;
+    color: var(--aep-ink-2);
+  }
+
+  .aep-compare-caption strong {
+    color: var(--aep-ink);
+    font-weight: 600;
+  }
+
+  /* Single Tabbed Tooling Inspector */
+  .aep-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--aep-border);
+    margin-bottom: 1.5rem;
+  }
+
+  .aep-tab {
+    display: inline-flex;
+    align-items: center;
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    padding: 0.6rem 0.95rem;
+    font-family: var(--sl-font);
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--aep-ink-2);
+    cursor: pointer;
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .aep-tab:hover {
+    color: var(--aep-ink);
+  }
+
+  .aep-tab[aria-selected="true"] {
+    color: var(--aep-accent);
+    font-weight: 600;
+    border-bottom-color: var(--aep-accent);
+  }
+
+  .aep-panel-grid {
+    display: grid;
+    grid-template-columns: 0.82fr 1.18fr;
+    gap: 2.5rem;
+    align-items: start;
+    min-height: 295px;
+  }
+
+  .aep-panel-grid[hidden] {
+    display: none;
+  }
+
+  .aep-panel-copy {
+    min-width: 0;
+    padding-top: 0.15rem;
+  }
+
+  .aep-panel-copy h3 {
+    font-family: var(--aep-font-display);
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--aep-ink);
+    margin: 0 0 0.6rem;
+  }
+
+  .aep-panel-copy p {
+    font-size: 0.92rem;
+    color: var(--aep-ink-2);
+    line-height: 1.62;
+    margin: 0 0 1.1rem;
+  }
+
+  .aep-panel-copy p a {
+    color: var(--aep-accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .aep-panel-copy p code {
+    font-family: var(--sl-font-mono);
+    font-size: 0.8rem;
+    background: var(--aep-surface);
+    border: 1px solid var(--aep-border);
+    padding: 0.04rem 0.2rem;
+    border-radius: 4px;
+    color: var(--aep-ink);
+  }
+
+  .aep-tool-meta {
+    margin: 0 0 1.1rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--aep-border);
+    border-bottom: 1px solid var(--aep-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    font-size: 0.82rem;
+  }
+
+  .aep-tool-meta > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+  }
+
+  .aep-tool-meta dt {
+    color: var(--aep-ink-3);
+    margin: 0;
+  }
+
+  .aep-tool-meta dd {
+    color: var(--aep-ink);
+    font-weight: 500;
+    margin: 0;
+    text-align: right;
+  }
+
+  .aep-tool-meta dd a {
+    color: var(--aep-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .aep-inline-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+  }
+
+  .aep-ext-link {
+    display: inline-block;
+    font-family: var(--sl-font-mono);
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--aep-accent);
+    text-decoration: none;
+  }
+
+  .aep-ext-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .aep-artifact {
+    background: var(--aep-code-bg);
+    border: 1px solid var(--aep-border);
+    border-radius: 8px;
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .aep-artifact-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.48rem 0.9rem;
+    background: var(--aep-code-bar);
+    border-bottom: 1px solid var(--aep-border);
+    font-family: var(--sl-font-mono);
+    font-size: 0.72rem;
+    color: var(--aep-ink-2);
+  }
+
+  .aep-copy-btn {
+    background: var(--aep-surface);
+    border: 1px solid var(--aep-border);
+    border-radius: 4px;
+    color: var(--aep-ink-2);
+    font-family: var(--sl-font-mono);
+    font-size: 0.7rem;
+    font-weight: 500;
+    padding: 0.16rem 0.55rem;
+    cursor: pointer;
+    transition:
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .aep-copy-btn:hover {
+    border-color: var(--aep-accent);
+    color: var(--aep-accent);
+  }
+
+  pre.aep-code {
+    color: var(--aep-ink);
+    padding: 1rem 1.15rem;
+    font-family: var(--sl-font-mono);
+    font-size: 0.78rem;
+    line-height: 1.62;
+    overflow-x: auto;
+    margin: 0;
+  }
+
+  .ck {
+    color: var(--aep-code-kw);
+  }
+  .cs {
+    color: var(--aep-code-str);
+  }
+  .cg {
+    color: var(--aep-code-ref);
+  }
+  .cd {
+    color: var(--aep-code-dim);
+  }
+
+  .aep-browser-frame {
+    display: block;
+    border: 1px solid var(--aep-border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--aep-surface);
+    text-decoration: none;
+    transition: border-color 0.15s ease;
+    min-width: 0;
+  }
+
+  .aep-browser-frame:hover {
+    border-color: var(--aep-accent);
+  }
+
+  .aep-browser-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.48rem 0.9rem;
+    background: var(--aep-code-bar);
+    border-bottom: 1px solid var(--aep-border);
+    font-family: var(--sl-font-mono);
+    font-size: 0.72rem;
+    color: var(--aep-ink-2);
+  }
+
+  .aep-browser-cta {
+    color: var(--aep-accent);
+    font-weight: 600;
+  }
+
+  .aep-browser-frame img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  /* Adapt the monochrome light screenshot cleanly for Dark Mode */
+  :global([data-theme="dark"]) .aep-browser-frame img {
+    filter: invert(0.92) hue-rotate(180deg) brightness(0.95);
+  }
+
+  @media (max-width: 960px) {
+    .aep-compare-card {
+      grid-template-columns: 1fr;
+    }
+
+    .aep-compare-left {
+      border-right: none;
+      border-bottom: 1px solid var(--aep-border);
+    }
+  }
+
+  @media (max-width: 900px) {
+    .aep-panel-grid {
+      grid-template-columns: 1fr;
+      gap: 1.25rem;
+      min-height: 0;
+    }
+  }
+
+  @media (max-width: 820px) {
+    .aep-wrap {
+      padding: 0 1.25rem;
+    }
+
+    .aep-compare-col {
+      padding: 1.2rem 1.2rem 1.1rem;
+    }
+  }
+</style>
